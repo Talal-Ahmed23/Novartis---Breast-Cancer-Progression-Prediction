@@ -100,7 +100,7 @@ def _patient_group(base: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
         out["HISTGRAD"] = grade.to_numpy(float)
         # Grade 3 and unknown-grade both carried raised hazard in RIBECCA
         # (HR 1.752 and 1.614), so unknown is a level, not only a missing value.
-        out["GRADE_HIGH"] = grade.ge(3).fillna(False).to_numpy(float)
+        out["GRADE_HIGH"] = grade.ge(3).eq(True).to_numpy(float)
         out["GRADE_UNKNOWN"] = (~base["HISTGRAD"].between(1, 4)).to_numpy(float)
 
     sites = [c for c in base.columns if c.startswith("METALOC")]
@@ -195,7 +195,7 @@ def _prior_group(data: Data, index: pd.Index) -> pd.DataFrame:
     out["PM_ONGOING"] = 0.0
     if not med.empty and "PTMEDENDDAY" in med:
         ongoing = med["PTMEDENDDAY"].isna().groupby(med[ID]).max()
-        out["PM_ONGOING"] = ongoing.reindex(ids.to_numpy()).fillna(False).to_numpy(float)
+        out["PM_ONGOING"] = ongoing.reindex(ids.to_numpy()).eq(True).to_numpy(float)
 
     # --- Setting, response, reason -----------------------------------------------
     # PTMEDSET 3 ("other") is the candidate for prior treatment of advanced disease.
@@ -204,14 +204,14 @@ def _prior_group(data: Data, index: pd.Index) -> pd.DataFrame:
     for value, name in ((1, "ADJUVANT"), (2, "NEOADJUVANT"), (3, "OTHER")):
         if not med.empty and "PTMEDSET" in med:
             flag = med["PTMEDSET"].eq(value).groupby(med[ID]).max()
-            out[f"PM_SET_{name}"] = flag.reindex(ids.to_numpy()).fillna(False).to_numpy(float)
+            out[f"PM_SET_{name}"] = flag.reindex(ids.to_numpy()).eq(True).to_numpy(float)
         else:
             out[f"PM_SET_{name}"] = 0.0
 
     for value in (1, 2, 3, 4):
         if not med.empty and "PTMEDBRESP" in med:
             flag = med["PTMEDBRESP"].eq(value).groupby(med[ID]).max()
-            out[f"PM_BRESP_{value}"] = flag.reindex(ids.to_numpy()).fillna(False).to_numpy(float)
+            out[f"PM_BRESP_{value}"] = flag.reindex(ids.to_numpy()).eq(True).to_numpy(float)
         else:
             out[f"PM_BRESP_{value}"] = 0.0
     out["PM_BRESP_WORST"] = per_patient(med, "PTMEDBRESP", "max").to_numpy(float)
@@ -219,7 +219,7 @@ def _prior_group(data: Data, index: pd.Index) -> pd.DataFrame:
     for value in (1, 2):
         if not med.empty and "PTMEDREAS" in med:
             flag = med["PTMEDREAS"].eq(value).groupby(med[ID]).max()
-            out[f"PM_REAS_{value}"] = flag.reindex(ids.to_numpy()).fillna(False).to_numpy(float)
+            out[f"PM_REAS_{value}"] = flag.reindex(ids.to_numpy()).eq(True).to_numpy(float)
         else:
             out[f"PM_REAS_{value}"] = 0.0
 
@@ -236,14 +236,14 @@ def _prior_group(data: Data, index: pd.Index) -> pd.DataFrame:
         )
         # Brain irradiation is the one site with an unambiguous published meaning.
         brain = rad["RADIOLOC"].eq(3).groupby(rad[ID]).max()
-        out["RAD_BRAIN"] = brain.reindex(ids.to_numpy()).fillna(False).to_numpy(float)
+        out["RAD_BRAIN"] = brain.reindex(ids.to_numpy()).eq(True).to_numpy(float)
     else:
         out["RAD_LOC_DISTINCT"] = 0.0
         out["RAD_BRAIN"] = 0.0
 
     if not sur.empty and "SURGERYRESIDIS" in sur:
         resid = sur["SURGERYRESIDIS"].eq(1).groupby(sur[ID]).max()
-        out["SUR_RESIDUAL"] = resid.reindex(ids.to_numpy()).fillna(False).to_numpy(float)
+        out["SUR_RESIDUAL"] = resid.reindex(ids.to_numpy()).eq(True).to_numpy(float)
     else:
         out["SUR_RESIDUAL"] = 0.0
     return out
