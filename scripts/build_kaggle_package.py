@@ -5,7 +5,7 @@ time. It has to arrive as an attached Kaggle dataset. This script assembles that
 dataset from `src/nbc`, and a script-type kernel that imports it, so both can be pushed
 with `kaggle datasets version` and `kaggle kernels push`.
 
-Usage:  python3 scripts/build_kaggle_package.py <kaggle-username> [outdir]
+Usage:  python3 scripts/build_kaggle_package.py <kaggle-username> [outdir] [variant]
 """
 
 from __future__ import annotations
@@ -18,9 +18,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATASET_SLUG = "nbc-novartis-breastcancer"
 KERNEL_SLUG = "novartis-bc-nbc-baseline"
+# One kernel per variant keeps each probe's run log and submission separately inspectable.
+KERNEL_SLUGS = {"baseline": KERNEL_SLUG}
 
 
-def build(user: str, out: Path) -> tuple[Path, Path]:
+def build(user: str, out: Path, variant: str = "baseline") -> tuple[Path, Path]:
     data_dir, kernel_dir = out / "dataset", out / "kernel"
     for directory in (data_dir, kernel_dir):
         if directory.exists():
@@ -50,12 +52,16 @@ def build(user: str, out: Path) -> tuple[Path, Path]:
         + "\n"
     )
 
-    shutil.copy(ROOT / "notebooks" / "kaggle_submission.py", kernel_dir / "run.py")
+    entry = (ROOT / "notebooks" / "kaggle_submission.py").read_text()
+    marker = 'VARIANT = "baseline"'
+    if marker not in entry:
+        raise RuntimeError("kaggle_submission.py no longer declares VARIANT")
+    (kernel_dir / "run.py").write_text(entry.replace(marker, f'VARIANT = "{variant}"', 1))
     (kernel_dir / "kernel-metadata.json").write_text(
         json.dumps(
             {
-                "id": f"{user}/{KERNEL_SLUG}",
-                "title": "novartis bc nbc baseline",
+                "id": f"{user}/{KERNEL_SLUGS.get(variant, f'novartis-bc-nbc-{variant}')}",
+                "title": f"novartis bc nbc {variant}",
                 "code_file": "run.py",
                 "language": "python",
                 "kernel_type": "script",
@@ -78,7 +84,8 @@ def build(user: str, out: Path) -> tuple[Path, Path]:
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         raise SystemExit("usage: build_kaggle_package.py <kaggle-username> [outdir]")
+    variant = sys.argv[3] if len(sys.argv) > 3 else "baseline"
     target = Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "data" / "kaggle_package"
-    for path in build(sys.argv[1], target):
+    for path in build(sys.argv[1], target, variant):
         files = sorted(p.name for p in path.iterdir())
         print(f"{path}  ->  {files}")

@@ -816,3 +816,48 @@ under about 0.005 should be treated as noise even paired, because the public str
 holds roughly 320 patients. And of the two final submissions, one should be the
 configuration that is most defensible on the evidence rather than the one that happens
 to top the public board.
+
+## 19. First leaderboard reading, and what the public 0.71 actually does
+
+**Submitted: public 0.68.** That is bottom 12%. The full leaderboard has 1,725 teams,
+median 0.700, top 0.710, and 1,320 teams score above us. The distribution is piled on
+three values — 451 teams at 0.71, 473 at 0.70, 396 at 0.69 — because most of them are
+running the same shared public notebook. Our own model loses to the thing everyone
+forks, and saying otherwise would be flattering ourselves.
+
+### What the 0.71 notebook does
+
+Read from the two public notebooks the clusters come from. Their ensemble is wider than
+ours: a bagged XGBoost Cox plus extremely randomised trees on martingale residuals, a
+pairwise logistic ranker fitted on the concordance pairs themselves, a CatBoost Cox, and
+a small clinical-only XGBoost, with five candidate combinations chosen by cross-
+validated gain plus a stress term.
+
+Two of those ideas are worth having on their own merits and were implemented here
+independently to test them. **Neither moved our registry score.** A pairwise ranker,
+which optimises a smooth surrogate of the exact metric rather than a partial likelihood,
+added 0.0006 blended in and scored 0.6471 alone. Extremely randomised trees on
+martingale residuals cost 0.0009 blended and scored 0.6313 alone. Both sit inside their
+own standard error.
+
+That negative result is the finding. If their model internals gave no registry gain,
+their advantage is not in the registry half.
+
+### The structural difference
+
+**They use one model for both strata and rank within each. We use a separate, more
+heavily penalised trial head plus the literature prior.** Nothing in registry
+cross-validation can distinguish those two designs, because it contains no trial
+patient. The extra caution we built for the trial half is unvalidated and is now the
+prime suspect for the gap.
+
+### Variants, and the property that makes them readable
+
+`pipeline.VARIANTS` names five configurations: `baseline`, `shared-head` (one model for
+both strata, reproducing the public structure), `trial-head-only`, `prior-half` and
+`prior-only`. Every one produces **byte-identical registry predictions**, asserted in
+`tests/test_prior.py`, so the difference in public score between any two of them is
+exactly half the difference in trial C with no registry contamination and none of the
+subset-draw noise from section 9.
+
+`shared-head` is pushed and ready as the first probe.

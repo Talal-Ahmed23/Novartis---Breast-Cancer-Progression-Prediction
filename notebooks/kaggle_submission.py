@@ -33,12 +33,15 @@ import pandas as pd
 from nbc import features as F
 from nbc.data import load
 from nbc.metric import cindex
-from nbc.pipeline import fit_predict, registry_blend, trial_blend
-from nbc.models import TwoHead
+from nbc.pipeline import fit_predict, make_head, registry_blend, variant_prior_weight
 from nbc.schema import ID
 from nbc.submit import write_submission
 
 OUTPUT = Path("/kaggle/working") if Path("/kaggle/working").is_dir() else Path(".")
+
+# Which submission variant this notebook builds. The build script rewrites this line,
+# so one word is the whole difference between two leaderboard probes.
+VARIANT = "baseline"
 
 train = load("train")
 test = load("test")
@@ -65,8 +68,14 @@ if os.environ.get("KAGGLE_IS_COMPETITION_RERUN", "").lower() not in {"1", "true"
     print("other half of the score cannot be estimated from here at all.")
 
 # --- fit on everything and predict -------------------------------------------
-head = TwoHead(registry=registry_blend(), trial=trial_blend())
-submission = fit_predict(train, test, groups=F.DEFAULT_GROUPS, head=head)
+print(f"\nvariant: {VARIANT}  (prior weight {variant_prior_weight(VARIANT)})")
+submission = fit_predict(
+    train,
+    test,
+    groups=F.DEFAULT_GROUPS,
+    head=make_head(VARIANT),
+    prior_weight=variant_prior_weight(VARIANT),
+)
 
 path = write_submission(
     submission[ID], submission["prediction"], OUTPUT / "submission.csv", expected_ids=test.base[ID]

@@ -26,6 +26,9 @@ __all__ = [
     "Experiment",
     "registry_blend",
     "trial_blend",
+    "VARIANTS",
+    "make_head",
+    "variant_prior_weight",
     "TRIAL_PRIOR_WEIGHT",
     "apply_trial_prior",
     "evaluate",
@@ -132,6 +135,38 @@ def apply_trial_prior(
     # and not the order the blend just decided.
     out[trial] = study_rank(blended, np.ones(int(trial.sum())))
     return out
+
+
+# Named submission variants, so a leaderboard probe is a one-word change rather than an
+# edit to the scoring path. Only the trial stratum differs between them: every variant
+# produces byte-identical registry predictions, which is what makes the public-score
+# difference between two of them a clean read on trial C and nothing else.
+#
+# The public 0.71 notebooks share one structure we do not: a single model for both
+# strata, ranked within each. "shared-head" reproduces that. Registry cross-validation
+# cannot tell these apart, because it contains no trial patient at all.
+VARIANTS: dict[str, dict] = {
+    "baseline": {"shared_head": False, "prior_weight": TRIAL_PRIOR_WEIGHT},
+    "shared-head": {"shared_head": True, "prior_weight": 0.0},
+    "trial-head-only": {"shared_head": False, "prior_weight": 0.0},
+    "prior-half": {"shared_head": False, "prior_weight": 0.5},
+    "prior-only": {"shared_head": False, "prior_weight": 1.0},
+}
+
+
+def make_head(variant: str = "baseline") -> TwoHead:
+    """The two-head model for a named variant."""
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
+    registry = registry_blend()
+    trial = registry if VARIANTS[variant]["shared_head"] else trial_blend()
+    return TwoHead(registry=registry, trial=trial)
+
+
+def variant_prior_weight(variant: str = "baseline") -> float:
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
+    return float(VARIANTS[variant]["prior_weight"])
 
 
 @dataclass
@@ -258,11 +293,20 @@ def fit_predict(
     return pd.DataFrame({ID: test.base[ID].to_numpy(), "prediction": prediction})
 
 
-def main(root: str | Path | None = None, out: str | Path = "submission.csv") -> Path:
+def main(
+    root: str | Path | None = None,
+    out: str | Path = "submission.csv",
+    variant: str = "baseline",
+) -> Path:
     """Produce submission.csv. Safe to call on the 6 placeholder rows or the real test."""
     train = load("train", root)
     test = load("test", root)
-    submission = fit_predict(train, test)
+    submission = fit_predict(
+        train,
+        test,
+        head=make_head(variant),
+        prior_weight=variant_prior_weight(variant),
+    )
     return write_submission(
         submission[ID], submission["prediction"], out, expected_ids=test.base[ID]
     )

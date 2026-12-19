@@ -266,3 +266,52 @@ def test_fit_predict_changes_only_trial_rows_when_the_prior_is_switched_on():
     trial = test_base["STUDYTYPE"].to_numpy() == 1
     assert np.allclose(off.loc[~trial, "prediction"], on.loc[~trial, "prediction"])
     assert not np.allclose(off.loc[trial, "prediction"], on.loc[trial, "prediction"])
+
+
+# --- submission variants ------------------------------------------------------------
+
+
+def test_every_variant_leaves_the_registry_stratum_identical():
+    """The probe design depends on this and nothing else.
+
+    Two submissions differ only in their trial predictions, so the change in public
+    score is exactly half the change in trial C. If a variant perturbed registry rows,
+    that reading would be contaminated and the whole ladder would be meaningless.
+    """
+    from nbc import features as FEAT
+    from nbc.pipeline import VARIANTS, fit_predict, make_head, variant_prior_weight
+
+    train_base, train_tables = make_split(300, seed=21)
+    test_base, test_tables = make_split(
+        200, seed=22, trial_fraction=0.5, with_targets=False
+    )
+    train = Data(base=train_base, tables=train_tables)
+    test = Data(base=test_base, tables=test_tables)
+
+    predictions = {
+        name: fit_predict(
+            train,
+            test,
+            groups=FEAT.DEFAULT_GROUPS,
+            head=make_head(name),
+            prior_weight=variant_prior_weight(name),
+        )["prediction"].to_numpy()
+        for name in VARIANTS
+    }
+    registry = test_base["STUDYTYPE"].to_numpy() == 2
+    reference = predictions["baseline"][registry]
+    for name, values in predictions.items():
+        assert np.allclose(values[registry], reference), f"{name} moved registry rows"
+
+    # And at a realistic trial size the variants must actually differ somewhere, or
+    # the ladder would measure nothing.
+    trial = ~registry
+    assert not np.allclose(predictions["baseline"][trial], predictions["prior-only"][trial])
+
+
+def test_unknown_variant_is_rejected():
+    from nbc.pipeline import make_head, variant_prior_weight
+
+    for call in (make_head, variant_prior_weight):
+        with pytest.raises(ValueError):
+            call("no-such-variant")
