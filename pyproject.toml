@@ -1,0 +1,12 @@
+[project]
+name = "nbc"
+version = "0.1.0"
+description = "Novartis breast cancer progression prediction"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
