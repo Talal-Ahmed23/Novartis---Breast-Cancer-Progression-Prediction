@@ -298,9 +298,11 @@ against train distributions inside a notebook without publishing anything.
   (~30%) are too close to separate on frequency, but **liver should carry much the
   strongest univariate hazard** given both source papers. One competitor's top-15 feature
   importance listed `METALOC4` specifically.
-- **`PTMEDSET = 3` ("other")** most likely covers palliative prior therapy — treatment for
-  advanced disease before this line. In RIBECCA that is cohort B2, median PFS 8.8 months
-  against 21.8. If true it is the highest-value single derived feature in the dataset.
+- ~~**`PTMEDSET = 3` ("other")** most likely covers palliative prior therapy, and if so is
+  the highest-value single derived feature in the dataset.~~ **Falsified — see §14.**
+  Whatever it encodes, far too few patients carry it for it to matter, and its
+  univariate separation is negligible. This was the single highest-expected-value guess
+  in the first two research passes and it was wrong.
 - **`QS1.SCORE1-3` and `QS2.SCORE4-5`** are composites of the EORTC scales the paper used
   individually (global QoL, physical function, pain, side effects, breast symptoms).
 - **`PTMEDNAM` 1–6** are masked prior drug classes; RIBANNA records prior endocrine
@@ -516,12 +518,11 @@ Where it is weak, stated rather than buried:
   is exactly where the registry and the trial differ most.
 
 How it enters the submission. `pipeline.apply_trial_prior` blends it into the **trial
-stratum only**, on within-study percentile ranks, at `TRIAL_PRIOR_WEIGHT = 0.25`.
+stratum only**, on within-study percentile ranks, at `TRIAL_PRIOR_WEIGHT = 0.10`.
 Registry rows pass through untouched: there the fitted model was trained on the same
-population it scores, and the prior adds nothing. A quarter is a modest bet, not a
-measurement — six covariates against the fitted head's several hundred, two of them
-resting on resolved masked columns. The only instrument that could tune this weight is
-the public leaderboard, and §9 says a single reading of it is mostly noise.
+population it scores, and the prior adds nothing. The weight was 0.25 on reasoning
+alone until the real data arrived; §14 has the fold-paired measurement that brought it
+down, and the code comment carries the table.
 
 ## 12. Open questions
 
@@ -580,3 +581,65 @@ abstract P4-01-05 ·
 AMP Parkinson's Progression 2023
 ([1st](https://www.kaggle.com/competitions/amp-parkinsons-disease-progression-prediction/discussion/411505),
 [4th](https://www.kaggle.com/competitions/amp-parkinsons-disease-progression-prediction/discussion/411398))
+
+## 14. First measurements on the real data
+
+The files arrived after sections 1-13 were written. This section records what changed,
+with one deliberate omission.
+
+**What is not here.** Measured prevalences of the masked columns, and which clinical
+variable each one turns out to be, are kept out of this repository. It is public, rule
+B(5)(b) forbids redistributing the competition data, and C(13)(c) forbids
+de-anonymisation — section 5.1 already said a published de-masking table is the single
+most likely way to cross that line. Those findings live in
+`data/private/real-data-findings.md`, which `.gitignore` blocks. In short: the
+hypotheses in section 7 were testable, they were tested, and the results stay private.
+
+**The schema reconciles exactly.** 295 train columns, 293 test, differing only by
+`PROGRESS` and `PROGRESSDAY`. All 65 tests pass unchanged against the real files, so the
+column inventory in `schema.py`, written from the Data page before any file existed, was
+correct. Every landmark guarantee holds: no feature day exceeds 99 and no
+`PROGRESSDAY` falls below 100.
+
+**A handful of columns are constant in train but live in test.** Any screening fitted
+per split would drop them on one side and not the other, and the run would fail at
+rerun with no local warning. `screen_columns` plus `align` already handles this; the real
+files confirm the hazard is not hypothetical.
+
+### Cross-validation, 5 folds x 3 repeats, stratified
+
+| Features | n | C | SE | under trial-like shift | shift cost |
+|---|---|---|---|---|---|
+| default + counts | 70 | 0.6526 | 0.0032 | 0.6489 | -0.0037 |
+| default, trial head | 64 | 0.6517 | 0.0023 | 0.6480 | -0.0036 |
+| default (patient+prior+vitals) | 64 | 0.6502 | 0.0041 | 0.6465 | -0.0037 |
+| patient + prior | 61 | 0.6403 | 0.0036 | 0.6350 | -0.0054 |
+| all groups | 400 | 0.6336 | 0.0017 | 0.6320 | -0.0016 |
+| patient only | 33 | 0.6316 | 0.0017 | 0.6316 | 0.0000 |
+
+Three readings. The narrow feature set beats the wide one by 0.019, reproducing on real
+data what both the synthetic ablation and the published work showed. Shift cost is small
+and uniform at about -0.004, so nothing here is unusually fragile to the
+registry-to-trial difference. And section 8 recorded competitors reporting 0.648 for
+their own models and 0.627 for the shared public panel on registry CV, so 0.6526 is
+above both — with the caveat that fold definitions differ and the margin is not wide
+enough to lean on.
+
+### Two corrections to earlier passes
+
+**`PTMEDSET = 3` is a dead end.** Section 7 called it the highest-value single derived
+feature available, on the reasoning that it marks palliative prior therapy. Too few
+patients carry it for that to matter, and its univariate separation is negligible. The
+reasoning was sound and the data does not support it.
+
+**The literature prior is weaker than hoped.** Most of its terms point the direction
+RIBECCA says they should, but the combined score barely separates registry patients.
+Blending it into registry predictions, paired by fold against a 0.6502 baseline, costs
+0.0002 C at weight 0.10, 0.0049 at 0.25, 0.0171 at 0.40 and 0.1072 at 1.00. The weight
+was 0.25, set on reasoning before any data existed; it is now 0.10, the largest value
+whose cost is indistinguishable from zero. It still only touches the trial stratum, and
+it remains an unmeasurable bet on the half of the score that has no labels — what
+changed is that its measurable cost is now near zero rather than real.
+
+The coefficients are deliberately not refitted to fix the one term that points the wrong
+way. Refitting would destroy the only property that makes the score worth having.
