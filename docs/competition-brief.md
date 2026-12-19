@@ -769,3 +769,50 @@ nothing the rules forbid, and it aims squarely at the half of the score where th
 variance lives. It also cannot be validated: the local test file holds three trial
 patients. The shift simulator could test the machinery on synthetic trial-like patients,
 which checks the implementation but not the premise.
+
+## 18. Submission budget, and how to spend it
+
+From the rules page: **three submissions per day**, and **two final submissions**
+selected for judging. Between 19 December 2026 and the 18 March 2027 deadline that is
+roughly 249 submissions. The budget is not the constraint. Overfitting the public
+leaderboard is.
+
+### The one thing that makes probing work
+
+Section 9 measured how noisy a single public reading is: the same model scored anywhere
+from 0.565 to 0.643 across public-sized draws. That noise comes from *which* patients
+landed in the public 35%, and the public subset is **fixed**. Two submissions are
+therefore scored on the identical patients, so the difference between them carries none
+of that draw noise. A level is nearly uninformative here; a paired difference is not.
+
+That is the whole instrument. It is also what a competitor used to move 0.67 to 0.69 by
+changing only their trial predictions.
+
+### The probe design
+
+Hold the registry predictions byte-identical across a set of submissions and vary only
+the trial head. Because the score is `0.5*C(trial) + 0.5*C(registry)`, and the registry
+term is then constant, any change in the public score is exactly half the change in
+trial C. That turns the leaderboard into a measuring device for the half of the data
+that has no labels.
+
+A sensible first ladder, one per day:
+
+1. Baseline as it stands: trial head is `trial_blend` with the literature prior at 0.10.
+2. `prior_weight = 0`, trial head identical to the registry head. Tests whether a
+   separate, more heavily penalised trial head earns its place at all.
+3. `prior_weight = 0.5`.
+4. `prior_weight = 1.0`, trial ranking from the literature score alone.
+
+Steps 2 and 4 are the informative ends. If 4 does not collapse, the published
+coefficients transfer better to trial patients than they do to registry patients, which
+is exactly what section 11a bets on and cannot otherwise test. If 2 beats 1, the
+separate trial head is costing us and should go.
+
+### The discipline that stops this backfiring
+
+Only one thing varies per submission, or the difference means nothing. Differences
+under about 0.005 should be treated as noise even paired, because the public stratum
+holds roughly 320 patients. And of the two final submissions, one should be the
+configuration that is most defensible on the evidence rather than the one that happens
+to top the public board.
