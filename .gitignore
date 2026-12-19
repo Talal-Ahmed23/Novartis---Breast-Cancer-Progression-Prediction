@@ -1,0 +1,16 @@
+# Competition data must never be committed. Rule B(5)(b) forbids transmitting,
+# duplicating, publishing or redistributing it, and pushing it to GitHub would do
+# exactly that. Keep it in data/ and keep data/ out of git.
+data/
+*.csv
+!tests/**/*.csv
+submission.csv
+.local/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+*.egg-info/
+.venv/
