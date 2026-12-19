@@ -16,7 +16,10 @@ import os
 import numpy as np
 import pandas as pd
 
-ROOT = "/kaggle/input/novartis-breastcancer"
+import sys
+
+# Kaggle mounts the competition here; pass a path to run it on a local copy.
+ROOT = sys.argv[1] if len(sys.argv) > 1 else "/kaggle/input/novartis-breastcancer"
 ID = "USUBJID"
 LANDMARK = 99
 
@@ -59,22 +62,22 @@ def domain_score(base, risk):
 
 
 def load(split):
+    """The long tables live in a subdirectory named after the split."""
     base = pd.read_csv(f"{ROOT}/{split}.csv")
     tables = {}
     for name in ("VS", "ECOG", "ECG", "QS1", "QS2", "PriorMED", "PriorRAD", "PriorSUR"):
-        for stem in (f"{split}_{name}", name):
-            try:
-                tables[name] = pd.read_csv(f"{ROOT}/{stem}.csv")
-                break
-            except FileNotFoundError:
-                continue
+        path = os.path.join(ROOT, split, f"{name}.csv")
+        if os.path.isfile(path):
+            tables[name] = pd.read_csv(path)
     return base, tables
 
 
 print("=== files ===")
-for entry in sorted(os.listdir(ROOT)):
-    size = os.path.getsize(f"{ROOT}/{entry}") / 1e6
-    print(f"  {entry:<28} {size:8.2f} MB")
+for root, _, names in os.walk(ROOT):
+    for entry in sorted(names):
+        full = os.path.join(root, entry)
+        rel = os.path.relpath(full, ROOT)
+        print(f"  {rel:<28} {os.path.getsize(full) / 1e6:8.2f} MB")
 
 train, train_tables = load("train")
 test, test_tables = load("test")

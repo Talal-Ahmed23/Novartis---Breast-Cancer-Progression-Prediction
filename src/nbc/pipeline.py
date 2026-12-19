@@ -34,13 +34,27 @@ __all__ = [
 ]
 
 # How much of the trial-stratum ranking comes from the literature score rather than from
-# the registry-fitted head. A quarter is a deliberately modest bet: the published
-# coefficients were estimated on trial patients and so should transfer, but they use six
-# covariates against the fitted head's several hundred, and two of the six rest on
-# masked columns resolved by prevalence. Raise it only on evidence, and note that the
-# only available evidence is the public leaderboard, which is noisy enough that a single
-# reading should not move this.
-TRIAL_PRIOR_WEIGHT = 0.25
+# the registry-fitted head.
+#
+# This started at 0.25 on reasoning alone. Measured on the real training data it cost
+# more than it was worth, so it came down. Blending the prior into registry predictions
+# across 15 folds, paired by fold, against a 0.6502 baseline:
+#
+#     weight 0.10   C = 0.6499   delta -0.0002   improved  7/15 folds
+#     weight 0.25   C = 0.6453   delta -0.0049   improved  5/15 folds
+#     weight 0.40   C = 0.6330   delta -0.0171   improved  2/15 folds
+#     weight 1.00   C = 0.5429   delta -0.1072   improved  0/15 folds
+#
+# The prior scores 0.5432 on its own over the whole training set, so on registry
+# patients it is close to a coin flip and the monotone decline above is what that
+# implies. 0.10 is the largest weight whose cost is indistinguishable from zero.
+#
+# Why keep it non-zero at all. No trial patient is labelled, so the fitted head
+# extrapolates into half the score with nothing checking it, whereas these coefficients
+# were estimated on trial patients by the team that ran the trial. A hedge that costs
+# 0.0002 of measured registry C and only ever touches the trial stratum is a reasonable
+# asymmetric bet. It is a bet, not a result: nothing here measures the trial half.
+TRIAL_PRIOR_WEIGHT = 0.10
 
 
 def registry_blend() -> RankBlend:
