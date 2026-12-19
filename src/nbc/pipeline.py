@@ -16,12 +16,31 @@ import pandas as pd
 from nbc import features as F
 from nbc.cv import CVResult, compare, run_cv
 from nbc.data import Data, load
-from nbc.models import RankBlend, RidgeCox, TwoHead, XGBCox
+from nbc.models import RankBlend, RidgeCox, TwoHead, XGBCox, study_rank
+from nbc.prior import LiteraturePrior
 from nbc.schema import ID, TARGETS
 from nbc.shift import make_transform
 from nbc.submit import write_submission
 
-__all__ = ["Experiment", "registry_blend", "trial_blend", "evaluate", "fit_predict", "main"]
+__all__ = [
+    "Experiment",
+    "registry_blend",
+    "trial_blend",
+    "TRIAL_PRIOR_WEIGHT",
+    "apply_trial_prior",
+    "evaluate",
+    "fit_predict",
+    "main",
+]
+
+# How much of the trial-stratum ranking comes from the literature score rather than from
+# the registry-fitted head. A quarter is a deliberately modest bet: the published
+# coefficients were estimated on trial patients and so should transfer, but they use six
+# covariates against the fitted head's several hundred, and two of the six rest on
+# masked columns resolved by prevalence. Raise it only on evidence, and note that the
+# only available evidence is the public leaderboard, which is noisy enough that a single
+# reading should not move this.
+TRIAL_PRIOR_WEIGHT = 0.25
 
 
 def registry_blend() -> RankBlend:
@@ -57,6 +76,48 @@ def trial_blend() -> RankBlend:
         ],
         weights=[0.6, 0.4],
     )
+
+
+def apply_trial_prior(
+    prediction: np.ndarray,
+    studytype: np.ndarray,
+    prior_score: np.ndarray,
+    *,
+    weight: float = TRIAL_PRIOR_WEIGHT,
+    trial_study: int = 1,
+) -> np.ndarray:
+    """Mix the literature score into the trial stratum's ranking and nothing else.
+
+    Registry patients are left exactly as the fitted head ranked them, because there the
+    fitted model was trained on the same population being scored and the literature score
+    has nothing to add. Blending is done on within-study percentile ranks: the metric
+    only ever compares patients inside one stratum, so rank is the quantity that matters
+    and the two scores' very different scales stop mattering.
+    """
+    if not 0.0 <= weight <= 1.0:
+        raise ValueError("weight must lie in [0, 1]")
+    prediction = np.asarray(prediction, dtype=float)
+    studytype = np.asarray(studytype)
+    prior_score = np.asarray(prior_score, dtype=float)
+    if not (len(prediction) == len(studytype) == len(prior_score)):
+        raise ValueError("prediction, studytype and prior_score must be the same length")
+    if weight == 0.0:
+        return prediction
+
+    trial = studytype == trial_study
+    if not trial.any():
+        return prediction
+
+    fitted_rank = study_rank(prediction, studytype)
+    prior_rank = study_rank(prior_score, studytype)
+    blended = (1.0 - weight) * fitted_rank[trial] + weight * prior_rank[trial]
+
+    out = prediction.astype(float).copy()
+    # Re-rank inside the stratum so the output keeps spanning [0, 1] like every other
+    # prediction the pipeline emits. Re-ranking is monotone, so it changes the numbers
+    # and not the order the blend just decided.
+    out[trial] = study_rank(blended, np.ones(int(trial.sum())))
+    return out
 
 
 @dataclass
@@ -153,6 +214,7 @@ def fit_predict(
     *,
     groups: tuple[str, ...] = F.DEFAULT_GROUPS,
     head: TwoHead | None = None,
+    prior_weight: float = TRIAL_PRIOR_WEIGHT,
 ) -> pd.DataFrame:
     """Fit on all of train and predict every test patient present at run time."""
     time, event = _targets(train)
@@ -170,6 +232,14 @@ def fit_predict(
         raise ValueError("test.csv has no STUDYTYPE column")
     studytype = test.base["STUDYTYPE"].to_numpy()
     prediction = head.predict(test_matrix, studytype)
+
+    if prior_weight > 0.0:
+        # Resolved on train, applied unchanged to test, so the column identities cannot
+        # drift between the two splits.
+        prior = LiteraturePrior().fit(train)
+        prediction = apply_trial_prior(
+            prediction, studytype, prior.predict(test), weight=prior_weight
+        )
 
     return pd.DataFrame({ID: test.base[ID].to_numpy(), "prediction": prediction})
 

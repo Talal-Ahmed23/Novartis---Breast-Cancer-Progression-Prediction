@@ -485,6 +485,44 @@ for it. Chase the 207 sparse category columns, where eight separate probes found
 Build trajectory features — every published attempt made things worse. Read 0.0014 CV
 gains as progress.
 
+## 11a. The literature-prior score, as built
+
+`src/nbc/prior.py` turns RIBECCA's published multivariable PFS model into a risk score
+with no fitted parameters. Its six coefficients are log hazard ratios lifted straight
+from the paper: PgR-negative 1.442, ECOG 1-2 1.606, grade 3 1.752, grade unknown 1.614,
+bone plus visceral 1.470, no prior therapy for advanced disease 0.669.
+
+Why it is worth having. Every other model in the repository is fitted on registry
+patients, because those are the only labelled rows in existence, and half the score comes
+from trial patients whose transfer behaviour nothing in the training data reveals. These
+coefficients were estimated on trial patients, by the team that ran the trial, with no
+access to our folds. They cannot overfit our CV because they never saw it.
+
+Where it is weak, stated rather than buried:
+
+- Two of the six terms need masked columns resolved first. `prior.py` does this from
+  prevalence on train alone — the PgR column is the `RECSTATUS` whose positive rate sits
+  nearest RIBECCA's 80.3%, bone is the commonest `METALOC` and brain the rarest. The
+  outcome is never read, nothing is written out, and the resolution is frozen at fit and
+  reused unchanged on test.
+- Liver, lung and "other" are too close in frequency to separate, so "bone and visceral"
+  is widened to "bone present, plus any site that is neither bone nor brain". That will
+  catch some soft-tissue-only patients the published definition excludes.
+- "No prior therapy for advanced disease" becomes the stricter "no prior medication,
+  radiotherapy or surgery at all", because we cannot see which prior therapies were
+  palliative. Specific, less sensitive.
+- ECOG is taken at baseline, not as the worst value in the landmark window. Worst-over-99
+  -days would both overstate performance status and smuggle in follow-up intensity, which
+  is exactly where the registry and the trial differ most.
+
+How it enters the submission. `pipeline.apply_trial_prior` blends it into the **trial
+stratum only**, on within-study percentile ranks, at `TRIAL_PRIOR_WEIGHT = 0.25`.
+Registry rows pass through untouched: there the fitted model was trained on the same
+population it scores, and the prior adds nothing. A quarter is a modest bet, not a
+measurement — six covariates against the fitted head's several hundred, two of them
+resting on resolved masked columns. The only instrument that could tune this weight is
+the public leaderboard, and §9 says a single reading of it is mostly noise.
+
 ## 12. Open questions
 
 Host-answerable, worth watching or asking:
