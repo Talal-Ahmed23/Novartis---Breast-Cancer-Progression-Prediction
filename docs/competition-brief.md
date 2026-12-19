@@ -643,3 +643,33 @@ changed is that its measurable cost is now near zero rather than real.
 
 The coefficients are deliberately not refitted to fix the one term that points the wrong
 way. Refitting would destroy the only property that makes the score worth having.
+
+## 15. Submission mechanics, confirmed from the competition page
+
+Read off the Code Requirements page on 19 December 2026, so this replaces anything
+earlier in this document that was inferred rather than read.
+
+- **Notebooks only.** "Submissions to this competition must be made through Notebooks."
+  There is no CSV upload path. Whatever we develop elsewhere, the thing that scores has
+  to run inside a Kaggle notebook.
+- **CPU notebook under 9 hours, GPU notebook under 9 hours.**
+- **Internet access disabled** during the scored run. Anything the notebook needs must
+  arrive as an attached Kaggle dataset, including our own `src/nbc`.
+- **Output must be named `submission.csv`.**
+- Freely and publicly available external data is allowed, pre-trained models included.
+- **Public leaderboard is 35% of test subjects, private is 65%**, each a stratified
+  subset carrying both study types.
+- Timeline: started 17 December 2026, entry and team-merger deadline 11 March 2027,
+  final submission 18 March 2027.
+- Prizes run from $12,000 for first to $5,000 each for fourth through seventh.
+
+### What this costs us in practice
+
+Measured on the real files, with the hidden test simulated at 920 patients: the whole
+notebook runs in **1.3 seconds** and peaks at **171 MB**. Against a nine-hour ceiling
+that is four thousandths of one percent of the budget.
+
+No GPU is required and none would help. The training set is 1,146 patients and the
+model uses 64 features; at that size gradient boosting beats neural survival models,
+and the nine-hour limit is not a constraint we will ever come near. Compute is simply
+not where this competition is decided.
