@@ -48,7 +48,12 @@ from nbc.schema import (
 __all__ = ["build", "screen_columns", "align", "GROUPS", "DEFAULT_GROUPS", "constant_columns"]
 
 GROUPS = ("patient", "prior", "vitals", "longit", "counts", "sparse", "schedule")
-DEFAULT_GROUPS = ("patient", "prior", "vitals")
+
+# "counts" earned its place on the real data and the others did not. Added to
+# patient+prior+vitals one at a time, measured on 15 folds and then replicated on 25
+# folds whose seeds had been used for nothing: counts +0.0024 (17 of 25 folds, t about
+# 2.0), schedule -0.0028, sparse -0.0054, longit -0.0136. Those three stay out.
+DEFAULT_GROUPS = ("patient", "prior", "vitals", "counts")
 
 # Medication classes the registry ever records. CMCOUNT means something different
 # between the two studies because the trial captures all 69 classes; counting only

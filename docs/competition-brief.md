@@ -673,3 +673,51 @@ No GPU is required and none would help. The training set is 1,146 patients and t
 model uses 64 features; at that size gradient boosting beats neural survival models,
 and the nine-hour limit is not a constraint we will ever come near. Compute is simply
 not where this competition is decided.
+
+## 16. The improvement pass, and what it found
+
+A deliberate attempt to raise the registry score. Selection was done on one set of
+folds and every surviving candidate was then re-measured on folds whose seeds had been
+used for nothing, because picking the best of twenty-five configurations on the same
+folds you report inflates the winner by roughly the spread of the noise.
+
+### The one thing that worked
+
+Adding the `counts` group to patient+prior+vitals: **+0.0024**, 17 of 25 fresh folds,
+t about 2.0. The same figure came out of both fold sets independently, which is the
+only reason to believe it. `DEFAULT_GROUPS` now includes it.
+
+### Everything else failed, and that is the useful part
+
+**Other feature groups hurt.** Added one at a time to the default: schedule -0.0028,
+sparse -0.0054, longit -0.0136. Width is not the problem to solve here.
+
+**Hyperparameter tuning bought nothing.** Twenty-five single-model configurations were
+scored: ridge alpha from 0.03 to 30, XGBoost depth 1 to 3, 150 to 800 rounds, learning
+rate 0.01 and 0.03. The best single model was ridge at alpha 1.0 (0.6513), ahead of
+every boosted variant. Rebuilt blends around those winners then went to fresh folds and
+landed at +0.0011, +0.0009 and +0.0008 against the untuned blend, each inside its own
+standard error, each winning about half the folds. The untuned blend is already at the
+plateau.
+
+**Questionnaire features did not transfer.** The host team's own SHAP analysis put EORTC
+physical function and breast symptoms among its top predictors, so this was the best
+motivated idea available. The strongest questionnaire column reaches C 0.4653 on its
+own, which is real but thin, and every way of adding them cost: means -0.0017, baselines
+-0.0005, baseline plus change -0.0023, the top five by univariate screen -0.0017.
+
+**An AFT objective added nothing.** XGBoost `survival:aft` alone scored 0.6459. Blended
+in as a third member it gave +0.0013, winning exactly half the folds.
+
+**Per-fold feature selection hurt, monotonically.** Keeping the top 40 columns by
+univariate screen cost -0.0027, top 25 cost -0.0033, top 15 cost -0.0173.
+
+### What this means for strategy
+
+The registry half is plateaued near 0.653 and further work on it is unlikely to pay.
+That half is also the only half anyone can measure: no trial patient is labelled, so
+every trial-side decision is made blind. Section 9 recorded a competitor freezing their
+registry predictions and varying only the trial ones, moving the public score from 0.67
+to 0.69. That remains the only instrument that exists for the half of the score where
+the variance actually lives, and using it means spending submissions deliberately rather
+than chasing the leaderboard.
