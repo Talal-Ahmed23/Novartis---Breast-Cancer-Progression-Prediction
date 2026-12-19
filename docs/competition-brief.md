@@ -721,3 +721,51 @@ registry predictions and varying only the trial ones, moving the public score fr
 to 0.69. That remains the only instrument that exists for the half of the score where
 the variance actually lives, and using it means spending submissions deliberately rather
 than chasing the leaderboard.
+
+## 17. Second improvement pass: four more families, all negative
+
+Continued after section 16. Same discipline: select on one fold set, confirm on another.
+
+**Diagnostic first.** A univariate screen of the 70 engineered features showed the
+strongest signal is not a clinical variable at all but prior-therapy timing:
+`PM_LAST_START` 0.5815, `PM_FIRST_START` 0.5740, `RAD_LAST_END` 0.5663, `PM_LAST_END`
+0.5649, with the treatment-free interval at 0.4504. `METALOC4` at 0.5666 sits among
+them rather than above them. Twenty-one of the seventy features are within 0.01 of a
+coin flip on their own.
+
+**Transforming the timing features did nothing.** Those columns are raw day counts
+spanning thousands of days with heavy tails, which ought to suit a penalised linear
+model badly. Log transforms cost -0.0021, within-sample ranks -0.0003, three-way bins
+-0.0001, log and bins together -0.0007. The preprocessor's quantile clipping already
+handles the tails, and the boosted members are scale-invariant regardless.
+
+**Discrete-time hazard models did not beat Cox.** A stack of binary classifiers, one per
+horizon at 365, 548, 730, 1095 and 1460 days, each trained only on patients whose status
+at that horizon is actually known. Logistic version 0.6421 alone, boosted version 0.6440
+alone; blended in they cost between -0.0005 and -0.0016.
+
+**Seed bagging did not help**, which is itself informative. Averaging each boosted member
+over 5 seeds cost -0.0005 and over 10 seeds -0.0006. Variance reduction on the boosters
+barely moves the blend, so the ridge member is carrying most of it. A median-rank blend
+instead of a mean-rank blend cost -0.0051.
+
+**Trading accuracy for shift robustness did not separate the options either.** Under the
+hard shift, adding schedule scores 0.6495, dropping counts scores 0.6495 and the default
+scores 0.6492. The default has the best plain score and the worst robustness, and the
+three net out identically inside the noise.
+
+### Where that leaves it
+
+Nine families of attempt across sections 16 and 17; one worked, and it was worth 0.0024.
+The registry half is at the ceiling of this representation and plausibly near the
+ceiling of the data: competitors report 0.648 on their own registry cross-validation and
+this sits at 0.6548.
+
+One idea with real upside remains untried. At rerun the notebook receives the trial
+patients' *features*, just not their labels, so the training set can be reweighted to
+resemble the trial population before fitting — importance weighting by a
+registry-versus-trial discriminator. It is a standard answer to covariate shift, it uses
+nothing the rules forbid, and it aims squarely at the half of the score where the
+variance lives. It also cannot be validated: the local test file holds three trial
+patients. The shift simulator could test the machinery on synthetic trial-like patients,
+which checks the implementation but not the premise.
