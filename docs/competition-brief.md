@@ -885,3 +885,41 @@ three readings the decomposition closes.
 **Where the gap to 0.71 is not.** Their model internals gave us nothing (§19) and their
 single-head structure is worse for us. Whatever separates 0.68 from 0.71 is therefore
 in neither place, which is a narrower question than we had an hour ago.
+
+## 21. Probe 2 closes the decomposition
+
+| Submission | Trial head | Prior weight | Public |
+|---|---|---|---|
+| baseline | separate | 0.10 | 0.68 |
+| trial-head-only | separate | 0.00 | 0.68 |
+| shared-head | shared | 0.00 | 0.67 |
+
+Reading down the pairs, since every variant holds the registry predictions identical:
+
+- **baseline against trial-head-only**: the literature prior at weight 0.10 changes
+  **nothing measurable**. Public scores round to two decimals, so its true effect is
+  under about 0.005 of score, which is under about 0.01 of trial C.
+- **trial-head-only against shared-head**: the separate, more heavily penalised trial
+  head is worth the **whole 0.01**, which is 0.02 of trial C.
+
+So the regularisation bet paid and the literature bet did not. Section 11a argued the
+prior was worth having because its coefficients were fitted on trial patients by the
+team that ran the trial. On the only evidence that can test that claim, it is invisible.
+It was the one original idea in this repository and it has not earned its place at 0.10.
+
+What is not yet known is whether the prior carries signal that the 0.10 weight is simply
+too small to express. `prior-only`, which ranks trial patients on the published
+coefficients alone, is the extreme that settles it: a collapse means the prior is dead,
+while anything near 0.68 would mean six published numbers match several hundred fitted
+features on the trial half and the weight should rise sharply.
+
+### Ruled out so far, for the 0.03 gap to 0.71
+
+Their model internals gave no registry gain (§19). Their single-head structure is worse
+for us (§20). Neither is where the difference lives.
+
+One caution against over-reacting to that 0.03. The 451 teams tied at 0.71 are running
+one shared notebook, and the private leaderboard is the other 65% of patients. A cluster
+that large sharing a public score has every chance of reshuffling when the private split
+is revealed, and §9 measured how violently public-sized samples move. Chasing their
+number is not the same as beating them.
