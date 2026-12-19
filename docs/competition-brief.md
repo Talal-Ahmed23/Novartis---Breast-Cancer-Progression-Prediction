@@ -1,42 +1,47 @@
-# Novartis — Breast Cancer Progression Prediction: what this actually is
+# Novartis — Breast Cancer Progression Prediction: full context
 
-Research notes compiled 19 Dec 2026, two days after the competition opened.
-Sources: the competition's own Overview / Data / Rules pages, the public
-leaderboard, every discussion thread posted so far, the most detailed public
-notebook, and ClinicalTrials.gov.
+Single reference for the competition. Compiled 19 Dec 2026, two days after launch, and
+updated the same day after a second research pass. Everything we know lives here, so
+nothing needs looking up twice. Sources indexed at the end.
+
+**Correction from the first pass.** I initially identified the clinical trial as
+COMPLEEMENT-1. That was wrong. The trial is RIBECCA. See §4.
 
 ---
 
-## 1. The task in one paragraph
+## 1. The task
 
-Every patient in this dataset has advanced breast cancer and is on a
-ribociclib-based regimen. Each one survived 99 days without documented
-progression: that is the entry condition for the whole dataset
-(`PROGRESSDAY > 99`), and every feature is truncated at Day 99. You get their
-history and those first 99 days, and you must rank them by how soon the disease
-will worsen. You are not predicting *whether*; you are predicting *who first*.
-No calibration, no absolute time, no probability. Order only.
+Every patient has HR+/HER2− advanced breast cancer and is on a ribociclib-based regimen.
+Every patient survived 99 days with no documented progression: that is the entry
+condition for the entire dataset (`PROGRESSDAY > 99`), and all features stop at Day 99.
+You get their history plus those 99 days, and you rank them by how soon the disease will
+worsen. Not *whether*. *Who first.* No probability, no calibration, no absolute time.
 
-## 2. The metric decides the strategy
+## 2. The metric, exactly
 
 ```
 Score = ½·C(STUDYTYPE=1) + ½·C(STUDYTYPE=2)
 ```
 
-Harrell's C-index, computed **separately inside each study type**, then averaged
-with equal weight. Three consequences that most people will miss, in order of
-how much they matter:
+Harrell's C-index computed **separately inside each study type**, then averaged with equal
+weight. Within a stratum it equals `lifelines.utils.concordance_index(PROGRESSDAY, -prediction, PROGRESS)`.
+Higher prediction = higher risk = shorter expected PFS.
 
-1. **The two halves never compare against each other.** A pair of patients from
-   different studies is never a permissible pair. So you can fit a different
-   model per study, rank within each, and lose nothing. The top of the public
-   board already does this, and it is where the single largest reported jump
-   came from (see §6).
-2. **Weight ≠ population share.** The hidden test is roughly 574 registry and
-   346 trial patients, but the trial's 346 carry the same 50% of the score. Each
-   trial patient is worth about 1.7 registry patients. Train has zero of them.
-3. **Monotone transforms are free.** Ranks, per-study percentile ranks, any
-   strictly increasing map — all identical in score. Use ranks when blending.
+Pair rules:
+- A pair `(i,j)` is permissible if `Tᵢ < Tⱼ` with `Eᵢ = 1`, or `Tᵢ = Tⱼ` with `Eᵢ = 1, Eⱼ = 0`.
+- Equal-time event pairs (`Tᵢ = Tⱼ`, `Eᵢ = Eⱼ = 1`) are excluded.
+- Credit: 1.0 if `r̂ᵢ > r̂ⱼ`, 0.5 if equal, 0.0 if less.
+
+Four consequences, in order of how much they matter:
+
+1. **Cross-study pairs never exist.** You can fit a completely different model per study,
+   rank inside each, and lose nothing. The entire top of the public board does this.
+2. **Weight ≠ population share.** The hidden test is ~574 registry and ~346 trial, but
+   each half carries 50%. One trial patient is worth about 1.7 registry patients, and
+   train contains zero of them.
+3. **Monotone transforms are free.** Per-study rank, percentile, any increasing map scores
+   identically. Rank before blending; it costs nothing and removes scale effects.
+4. **Censored rows carry the majority of the information.** See §3.
 
 ## 3. The data
 
@@ -47,207 +52,493 @@ how much they matter:
 | `STUDYTYPE = 1` (trial) | **0** | ~346 |
 | Labels | `PROGRESS`, `PROGRESSDAY` | none |
 
-The `test.csv` you download holds 6 synthetic placeholder rows. It exists to
-exercise schema edge cases; the real test appears only at rerun. Read files
-dynamically and never hardcode row counts.
+The downloadable `test.csv` has 6 synthetic placeholder rows built to exercise schema
+edge cases. At rerun it is replaced. Read files dynamically; never hardcode counts or IDs.
 
-One wide patient table (295 columns) plus eight long tables keyed on `USUBJID`:
-vitals, ECOG, ECG, two quality-of-life instruments (QLQ-C30 and QLQ-BR23), and
-three prior-therapy tables (medication, radiotherapy, surgery). Total 676
-columns, 1.16 MB. This is a small-data problem wearing a big-data costume.
+**Files.** One patient table (295 columns incl. `USUBJID`; test has 293, dropping the two
+targets) plus eight long tables keyed on `USUBJID`, all truncated at Day 99:
 
-Event rate in train is 52.9%, censoring 47.1%, and censoring is **late**:
-median follow-up is day 553 for patients who progressed and day 1,424 for those
-censored. Keeping censored rows gives 424,721 comparable pairs instead of
-183,163; 56.9% of all permissible pairs involve a censored patient. Dropping
-them, or regressing on `PROGRESSDAY` directly, throws away more than half the
-metric and biases everything toward short follow-up.
+- `VS` — vitals: `HRTRATE`, `DIABP`, `SYSBP`, `WEIGHT`, `HEIGHT`, keyed `(USUBJID, VSTESTDAY)`
+- `ECOG` — performance status 0–4, `ECOGDAY`
+- `ECG` — `QTCFTIME`, `QTINTERV`, `QTINTERCAT`, `QRSINTERV`, `PRINTERV`, `RRINTERV`, `EGHEARTRAT`
+- `QS1` — EORTC QLQ-C30: `SCORE1` global health/QoL (higher better), `SCORE2` functional (higher better), `SCORE3` symptom burden (higher worse)
+- `QS2` — EORTC QLQ-BR23: `SCORE4` breast symptoms (higher worse), `SCORE5` disease-specific function (higher better)
+- `PriorMED` — `PTMEDNAM` (masked drug class 1–6), `PTMEDSTARTDAY`, `PTMEDENDDAY`, `PTMEDSET` (1 adjuvant, 2 neoadjuvant, 3 other), `PTMEDBRESP` (1 CR, 2 PR, 3 SD, 4 PD), `PTMEDREAS` (1 progression-induced, 2 not)
+- `PriorRAD` — `RADIOSTARTDAY`, `RADIOENDDAY`, `RADIOSET`, `RADIOLOC` (1 nodes, 2 breast, 3 brain, 4 thorax, 5 abdomen, 6 other)
+- `PriorSUR` — `SURGERYDAY`, `SURGERYRESIDIS` (0 no, 1 yes, 98 n/a, 99 unknown)
 
-## 4. Where the data probably comes from
+676 columns total, 1.16 MB. Small data in a large costume.
 
-The description never names the two studies. The fingerprints are specific
-enough to make a strong guess, and the guess has practical consequences.
+**Patient-table column families.** Demographics (`ETHNIC`, `AGEGROUP` 1–5, `MENOSTAT`),
+staging (`STAGEINIT`, `STAGEBSL` on AJCC 0–8, `STAGEINITDAY`), disease (`META`, `LOC`,
+`METALOC1-6` masked sites, `RECSTATUS1-3` masked receptors, `HISTGRAD` 1–4 + 99),
+treatment (`THERAPY1` fulvestrant/SERD, `THERAPY2` non-steroidal AI, `THERAPY3` steroidal
+AI, `THERAPY4` chemo, `THERAPY5` goserelin/GnRH), dose action (`AEACNRIB`), and four
+count families with masked MedDRA/ATC breakdowns: `SAECOUNT` + `SAESOC_1-17` +
+`SAEHLG_1-41`, `CTCCOUNT` + `CTCSOC_1-17` + `CTCHLG_1-25`, `MHCOUNT` + `MHSOC_1-24` +
+`MHHLG_1-72`, `CMCOUNT` + `CMATC_1-70`.
 
-**`STUDYTYPE = 1` — almost certainly COMPLEEMENT-1 (NCT02941926).** Phase IIIb,
-open-label, single-arm, ribociclib + letrozole, 3,246 patients, 2016–2022,
-sponsored by Novartis. It enrolled men and pre/perimenopausal women, who receive
-goserelin. That matches the one structural oddity the Data page bothers to call
-out: `THERAPY5` (GnRH analogue, goserelin) is all-zero in train but active in
-the trial half of test. A single-arm design also explains why there is no
-treatment-arm column anywhere in the schema.
+**Censoring.** Event rate 52.9%, censored 47.1%. Censoring is late: median follow-up is
+day 553 for patients who progressed and day 1,424 for those censored. KM median time to
+progression is day 1,108. Event rate by `PROGRESSDAY` quartile: days 100–360 → 67%,
+361–772 → 73%, 773–1,446 → 59%, 1,447–2,515 → 12%.
 
-**`STUDYTYPE = 2` — most likely RIBANNA (NCT06311383).** Prospective
-non-interventional German study, 2,610 patients, 265 sites, first-line
-ribociclib + AI/fulvestrant versus endocrine therapy versus chemotherapy, run
-by Novartis Pharmaceuticals. The competition sponsor on the Rules page is
-Novartis Pharma GmbH, Nuremberg — the German entity. `THERAPY1` (fulvestrant)
-and `THERAPY4` (chemotherapy) varying in train fits a registry with mixed
-regimens; COMPLEEMENT-1 gave everyone letrozole.
+**Pair arithmetic.** 424,721 comparable pairs in train. 241,558 of them (56.9%) are
+progressed-vs-censored. Dropping censored rows leaves 183,163, so keeping them gives
+2.32× the pairs. There are 171 same-day progression/censoring pairs, which the official
+metric counts and a strict `t_i < t_j` check drops; the CV difference is ~0.00002.
+Regressing on `PROGRESSDAY` or dropping censored rows throws away over half the metric.
 
-Treat this as a well-supported hypothesis, not a fact. If it holds, it predicts
-the trial half: narrower eligibility, ECOG mostly 0–1, no prior endocrine
-therapy for advanced disease, a fixed visit schedule, near-complete records,
-`THERAPY2` close to universal, `THERAPY1` close to absent, and a younger skew
-because premenopausal women were eligible. Those are testable against the test
-set's own feature distributions at rerun time, since the features are given
-even though the labels are not.
+## 4. What the target actually means — answered by the host
 
-## 5. The structural trap
+Christoph (Competition Host) answered these directly on 18 Dec:
 
-Train is one population; scoring is half another. The Data page lists the known
-shifts:
+1. **Progression assessment.** Clinical trial: usually **RECIST 1.1**. Real-world study:
+   the treating physician assessed progression as part of normal practice, which could
+   also be RECIST.
+2. **Deaths.** `PROGRESS` follows the standard PFS definition: **progression or death
+   from any cause, whichever came first, counts as an event.** So `PROGRESS = 1` is not
+   purely radiological progression.
+3. **Schedules.** The trial had protocol-defined assessment visits. In routine care, the
+   timing and method followed clinical practice. Both record the same endpoint type, but
+   how and how often it was measured differ. The host calls this "part of the challenge."
 
-- 60 columns (`THERAPY5` + 56 `CMATC_` medication classes + others) are
-  constant in train and active for trial patients. A model fitted on train has
-  never seen them move.
-- `CMCOUNT` quietly changes meaning. In the registry it sums only the 13
-  medication classes anyone ever records; with full trial capture it counts
-  something larger.
-- `QRSINTERV` and `PRINTERV` are always missing for trial patients.
-- Visit counts describe the hospital, not the patient. Registry patients have
-  1–8 vitals visits by Day 99; 2–23% have no record at all in a given table. A
-  trial protocol fixes the schedule.
+The practical reading of (3): in the registry, progression is only detected when a
+physician happens to look, so registry `PROGRESSDAY` is effectively interval-censored on
+an irregular, patient-specific inspection grid. In the trial it sits on a regular grid.
+That measurement difference is a plausible reason the trial half is easier to rank, quite
+apart from any difference in the patients.
 
-Adversarial validation is impossible: train has no trial rows to discriminate
-against. The best substitute anyone has published is a *stress test*: take the
-registry patients who have complete records, resample their visits onto a fixed
-protocol grid, inject extra recorded adverse events, blank QRS/PR, and rescore.
-Features that rank patients on plain CV but collapse to exactly 0.500 under
-stress (visit counts do) are recording habits, not biology.
+**Still unanswered.** For `PROGRESS = 0`, what date `PROGRESSDAY` uses — last tumour
+assessment, end of treatment line, or last contact. Asked by yoshitown, no reply yet.
+Worth watching; it changes how defensible interval-censored likelihoods are.
 
-## 6. What two days of public work has already established
+## 5. Where the data comes from
 
-Numbers from the public notebooks and threads, worth not rediscovering:
+The description names no studies. Another competitor (dansmirnov03) traced them, and the
+trail is solid.
 
-- **No single feature beats C ≈ 0.57.** The signal is thin and spread out.
-  Strong regularisation beats capacity: XGBoost Cox peaks at ~150 rounds and
-  gets steadily *worse* at 300 and 600.
-- **Model family barely matters.** Ridge Cox, XGBoost Cox and CatBoost Cox land
-  within a few thousandths of each other on identical folds. Feature *groups*
-  move the score by several hundredths.
-- **The 207 sparse adverse-event / history / medication category columns hurt**,
-  and hurt most under stress (−0.054 C for ridge under hard stress). They encode
-  which events a site happened to record.
-- **Prior therapy is the one feature group that helps everywhere**: +0.012 to
-  +0.017 C, on plain CV and under every stress variant. The strongest single
-  columns are about *timing* — how recently the last prior medication or
-  radiotherapy ended, when the first prior line started. Short treatment-free
-  interval marks aggressive disease, which is textbook.
-- **Trajectory features hurt.** First/min/max/slope over 1–8 noisy visits is
-  mostly noise at n = 1,146. Hand-picked summaries survive where whole groups
-  do not: worst ECOG plus mean systolic BP added +0.011 C and won 100% of folds
-  for ridge. Quality-of-life scores added nothing once the rest was in.
-- **Registry-only CV tops out around 0.63–0.65** for careful models, while the
-  public board sits at 0.71. That gap is the trial half.
-- **The decisive public result.** One author kept their registry predictions
-  fixed and swapped only the trial predictions for the dominant public recipe.
-  Public score went 0.67 → 0.69. Since the metric averages two C-indexes, a
-  +0.02 board move means roughly +0.04 in trial C alone. The same author's
-  careful, stress-test-approved model *loses* on trial patients to a wider,
-  less disciplined recipe. Their reading: features that are noise on 1–8
-  irregular registry visits may be real signal on a fixed protocol schedule
-  where every patient is measured identically.
+**`STUDYTYPE = 2` is RIBANNA.** German prospective non-interventional study of
+ribociclib + AI/fulvestrant versus endocrine monotherapy versus chemotherapy in first
+line. 2,567 enrolled, 1,852 in the ribociclib full analysis set. Evidence: among patients
+with a recorded score, the fully-active (ECOG 0) share is **52.8% in train versus 51.4% in
+RIBANNA's ribociclib arm**; and questionnaires cluster at Day 91 in train, matching
+RIBANNA's baseline-then-every-three-months schedule.
 
-## 7. The leaderboard is mostly noise right now
+**`STUDYTYPE = 1` is RIBECCA.** German single-arm open-label phase IIIb trial of
+ribociclib + letrozole. 504 assigned, 502 treated, 487 in the efficacy population, 465 in
+the ML paper below. Evidence: the ECOG 0 share is 66.7%, clearly different from train;
+the RIBECCA protocol put questionnaires at the start of each 28-day cycle through cycle
+13, which puts the fourth at Day 84, matching the trial-side schedule; and the cohort size
+fits ~346 Day-99 landmark survivors out of 465–487.
 
-Forty-nine teams are tied at 0.71 and the board shows two decimals. A published
-simulation resampling registry patients at public-test size found the *same*
-model scoring anywhere from 0.565 to 0.643 across the middle 90% of draws. A
-model genuinely better by 0.006 won only 70% of the time at public size. Only
-about 21% of a simulated public medal zone kept its place. Changing fold seeds
-alone moves CV by 0.0014–0.021 depending on the model family.
+**The competition is the sequel to a Novartis paper.** Merzhevich et al., *Machine
+Learning Predictions of Overall and Progression-Free Survival in Advanced Breast Cancer*
+(AIME 2025), used exactly these two datasets. **Christoph Kurz co-authored it and is the
+first-named author on the competition citation.** The competition sponsor on the Rules
+page is Novartis Pharma GmbH, Nuremberg — the same entity as the paper's affiliation.
+The paper's own limitation section says the gap it wants closed is *external validation
+across different populations and clinical settings*. That is precisely the
+registry→trial generalization this competition scores.
 
-So: public rank today carries close to zero information, and anyone reading
-0.0014 CV gains as progress is fitting noise. Rank-blending several families
-narrowed the seed spread from 0.021 to 0.008 in one reported run, which is a
-reason to blend beyond any accuracy gain.
+### 5.1 Compliance: read this before acting on §5 or §7
 
-## 8. My honest read on competing
+Rule C(13)(c) prohibits de-anonymization. shinya asked the host specifically whether
+(a) identifying the source studies by comparing aggregate statistics to the literature
+and (b) inferring the clinical meaning of masked features from the literature are
+permitted. The host's reply, in full substance: *"any attempts to de-anonymize the data
+are strictly prohibited. Using external data is allowed in accordance with section C(7).
+While the competition dataset has not been published in its current form, it may resemble
+data from existing metastatic breast cancer studies, including those conducted by
+Novartis or other organizations."*
 
-The good part: 1.16 MB of data, 9-hour CPU notebooks, no GPU arms race, no
-pretrained-model advantage, three months, and seven prize slots instead of the
-usual three. A careful solo entrant can run the full search space. Domain
-reasoning is worth more than compute here, which is unusual and favours anyone
-willing to read the oncology literature.
+That answer blesses neither activity and forbids neither. It is deliberately
+non-committal. My position, and I want to be plain about it because the first version of
+this document was too enthusiastic:
 
-The hard part, stated plainly: **this competition is substantially a lottery.**
-Half the score depends on 346 patients from a population you cannot validate
-against, measured with a metric that swings ±0.04 on samples this size. The
-private board is 65% of ~920 patients, about 373 registry and 225 trial. Even a
-genuinely best-in-field model has maybe a coin-flip chance of landing top-7.
-Anyone promising you a reliable path to the money is selling something.
+- Using the oncology literature to decide **which clinically motivated features to build
+  and test** is ordinary domain knowledge and plainly fine. It is what the host asks for.
+- Publishing a lookup table that says "METALOC4 = liver" is the activity most likely to be
+  read as de-anonymization. It attaches real clinical identities to deliberately masked fields.
+- The gap between those is where we should be careful, not clever.
 
-That changes what "winning" should mean. I would set the objective as: build a
-defensible, well-reasoned solution, publish the reasoning, and treat prize money
-as a tail outcome. The transferable value — a clean survival-modelling pipeline,
-a registry-to-trial shift framework, a public notebook with your name on it — is
-nearly certain. The $5,000 is not.
+**Recommended course.** Use published effect sizes to shape features and priors. Do not
+publish a de-masking table, and do not frame any writeup around identifying the studies.
+If we want to rely on masked-column identification at all, email
+`competition.host@novartis.com` and ask in writing first. A one-line answer from the host
+is worth more than any edge we would get from guessing. The downside is disqualification
+after three months of work. The upside is a few thousandths of C-index.
 
-If you want to maximise the tail anyway, the leverage is not in the registry
-half. Everyone is grinding that, CV is available, and it is converging. The
-leverage is in the trial half, where nobody can validate, everyone is copying
-one public recipe, and a +0.04 trial C swing was already demonstrated by a
-single model swap.
+## 6. What the clinical literature says about these exact cohorts
 
-## 9. Where I think the edge is
+This is the part no public notebook is using, and it is the part the host's own paper
+points at.
 
-Ranked by expected value per hour, not by how interesting they are.
+### 6.1 RIBECCA — published multivariable Cox model for PFS (n = 487)
 
-1. **Treat the trial half as its own problem.** Fit separately, rank within
-   study. Reason about it from COMPLEEMENT-1's protocol rather than from
-   registry CV, because registry CV demonstrably points the wrong way here.
-   Build features that mean the same thing under both recording regimes.
-2. **Use the test features you are given.** Labels are hidden; `test.csv` and
-   `test/*.csv` are not. At rerun you can compare the trial cohort's feature
-   distributions against the registry's and reweight, align, or gate features
-   accordingly, entirely inside the notebook, no labels needed.
-3. **Mine prior therapy properly.** It is the only group that helps under every
-   stress test, and the public work has barely scratched it. Treatment-free
-   interval, lines of prior therapy, best response to the last line,
-   progression-induced versus other discontinuation, de novo stage IV versus
-   relapse, time from initial diagnosis. All of this is established prognostic
-   oncology, and the masked encodings preserve consistent semantics across
-   train and test.
-4. **Match the loss to the metric.** Harrell's C is a pairwise rank statistic
-   under censoring. Cox partial likelihood is the natural fit; pairwise ranking
-   losses over permissible pairs are the direct fit. The CIBMTR 2025 winners
-   factorised the problem — one event classifier, one time-to-event regressor,
-   combined into a single ranking — and that generalises here.
-5. **Spend your variance budget on evaluation, not models.** Repeated CV across
-   many seeds, paired fold differences rather than mean comparisons, bootstrap
-   intervals. The published work shows paired differences are the only way to
-   see a 0.01 effect on 1,146 patients.
-6. **Pick the two final submissions as a hedge**, not as "best and
-   second-best". One disciplined, stress-tested model and one wider model that
-   does well on the public trial half. They fail in different ways.
+Fitted on **exactly the population that forms half our score.**
 
-## 10. Practical constraints
+| Factor | Reference | Comparison | HR | 95% CI | p |
+|---|---|---|---|---|---|
+| Progesterone receptor | Positive (389) | Negative (92) | **1.442** | 1.069–1.945 | 0.0165 |
+| ECOG PS | 0 (310) | 1 or 2 (132) | **1.606** | 1.226–2.104 | 0.0026 |
+| | | Unknown (39) | 1.262 | 0.787–2.022 | |
+| Histological grade | G1+G2 (304) | G3 (119) | **1.752** | 1.321–2.324 | 0.0002 |
+| | | Unknown (58) | 1.614 | 1.091–2.389 | |
+| Metastatic status | Bone only (198) | Bone + visceral (146) | **1.470** | 1.091–1.980 | 0.0870 |
+| | | Visceral only (98) | 1.234 | 0.882–1.727 | |
+| | | Neither (39) | 1.084 | 0.625–1.882 | |
+| Previous therapy | Non-palliative (228) | **None (103)** | **0.669** | 0.467–0.959 | 0.0020 |
+| | | Previous palliative (150) | 1.296 | 0.984–1.707 | |
+| Age group | >65 (215) | 50–65 (211) | 1.241 | 0.945–1.629 | 0.2314 |
+| | | <50 (55) | 1.283 | 0.868–1.896 | |
+| BMI | — | per unit (481) | 0.987 | 0.964–1.011 | 0.2947 |
 
-- Notebook submissions only. `submission.csv`, two columns, `USUBJID` and
-  `prediction`, finite numerics, one row per test patient.
-- CPU or GPU ≤ 9 hours, internet disabled. Public external data and pretrained
-  models allowed.
-- 3 submissions per day, 2 final submissions, teams up to 5.
-- Entry and team-merger deadline 11 Mar 2027; final submission 18 Mar 2027.
-  Accept the rules before 11 Mar or you cannot compete.
-- Prize winners must hand over code, a reproducible write-up, and a
-  non-exclusive licence to Novartis. Government officials may enter but cannot
-  be paid; healthcare professionals need a compliance review first.
-- Competition data is competition-use-only and must not be redistributed.
+Age and BMI did not reach significance. Every significant factor maps onto a column we
+have: `RECSTATUS*`, `ECOG`, `HISTGRAD`, `METALOC*`, `PriorMED`/`PTMEDSET`.
 
-## 11. Open questions the host has not answered
+**RIBECCA cohort structure and PFS.** Cohort A (postmenopausal/men, no prior treatment
+for advanced disease, n=307) median PFS **21.8 months**. Cohort B1 (pre/perimenopausal,
+no prior advanced treatment, n=26) **16.5 months**. Cohort B2 (pretreated for advanced
+disease, n=154) **8.8 months**. All on ribociclib + letrozole. The A-versus-B2 split is
+the single largest prognostic division in the trial, and it is recoverable from prior
+palliative therapy records.
 
-Worth watching, because the answers change the modelling:
+**RIBECCA baseline (efficacy population, N=487).** Median age 64 (29–90). Female 99.0%,
+male 1.0%. Postmenopausal 90.5%, pre/peri 9.5%. ECOG 0 / 1 / 2 = 66.7% / 30.3% / 2.9%.
+ER+ 99.0%, **PR+ 80.3%**, HER2+ 0%. Metastatic sites 0/1/2/≥3 = 2.7% / 48.7% / 35.1% / 13.5%.
+Sites affected: **Bone 71.7%, Brain 1.2%, Liver 30.6%, Lung 27.5%, Other 30.2%**.
+Prior antineoplastic medication: none 21.1%, adjuvant 60.8%, neoadjuvant 15.0%,
+palliative 31.6%.
 
-- Is progression assessed the same way (RECIST) in both studies? If not, the two
-  halves are different targets and the trial/registry gap has a trivial
-  explanation.
-- Does `PROGRESS = 1` include death without documented progression?
-- Were trial assessments on a fixed protocol schedule? (Near-certain yes, but
-  confirmation would justify schedule-derived features for that half only.)
+### 6.2 RIBANNA — published subgroup PFS (ribociclib arm, N=1,852)
 
-The host has confirmed one thing already: information that looks absent —
-tumour markers, labs, first response assessment — is partly present under masked
-column names. Public probing of the masked blocks has so far found almost
-nothing except a weak early-relapse flag from the diagnosis-timing U-shape
-(+0.003 C). That is either a dead end or an under-explored one.
+Overall median PFS 35.0 months, median OS 76.0 months.
+
+| Subgroup | Median PFS (months) |
+|---|---|
+| **TFI ≤12 months** | **17.9** |
+| **TFI >12 months** | **40.1** |
+| Age ≤65 | 28.0 |
+| Age >65 | **43.6** |
+| Grade 1+2 | 38.0 |
+| Grade 3 | 26.3 |
+| CNS, liver or lung metastases | 27.1 |
+| Bone only | 38.8 |
+| Skin, lymph node, other | 40.5 |
+| ECOG 0 | 38.8 |
+| ECOG 1 | 33.0 |
+| ECOG >1 | 35.8 |
+| Relative dose intensity 1.96–69.76% (30th pct) | 40.9 |
+| Relative dose intensity 70–99.91% (60th pct) | 40.5 |
+| Relative dose intensity 100–104.76% (90th pct) | 28.6 |
+
+Four things to take from this:
+
+- **Treatment-free interval is the strongest single split in the registry** — 17.9 versus
+  40.1 months, far bigger than site or grade. This is exactly what the public notebooks
+  rediscovered as "prior-therapy timing helps everywhere." It is computable from
+  `PriorMED`/`PriorRAD` end days against `STAGEINITDAY`.
+- **Older patients did better**, 43.6 versus 28.0 months. Counterintuitive, consistent
+  across sources, and consistent with the public finding that younger patients progress
+  sooner. Do not let a model learn the textbook direction here.
+- **ECOG barely separates in the registry (38.8 / 33.0 / 35.8) but carries HR 1.606 in the
+  trial.** That asymmetry is real and useful: ECOG deserves more weight on the trial side
+  than registry CV will ever tell you.
+- **Reduced dose intensity did not hurt PFS**; the full-dose group had the *shortest*
+  median PFS. That is almost certainly reverse causality — patients who survive longer
+  accumulate more chances to have a dose reduction. Treat `AEACNRIB` and the within-window
+  adverse-event counts with that in mind rather than as straightforward severity markers.
+
+**RIBANNA baseline (ribociclib arm, N=1,852).** Mean age 65.5, median 66.0 (27–92).
+<75y 73.2%, 75–80y 18.4%, >80y 8.4%. Pre 7.7% / peri 2.8% / post 88.7% menopausal.
+ECOG 0 / 1 / >1 / missing = 44.4% / 34.7% / 7.2% / 13.6%. Grade G1+G2 65.3%, G3 25.7%,
+missing 9.0%. Locally advanced 73.7%. Any metastases 96.8%. Grouped metastases:
+CNS/liver/lung 41.1%, bone only 29.8%, skin/LN/other 24.1%, missing 4.9%.
+TFI >12mo 29.9%, ≤12mo 22.5%, de novo 35.5%, missing 11.0%. Any prior chemotherapy 37.4%.
+Previous antineoplastic therapy: endocrine 14.5%, chemo 16.5%, both 20.8%, none 48.1%.
+
+### 6.3 The host team's own model
+
+Merzhevich et al. pooled both datasets, kept 40 features after dropping anything >50%
+missing and |r| > 0.80, and compared CoxPH, Coxnet, RSF, Extra Survival Trees, GBSA and
+SSVM with 5-fold stratified CV and an **IPCW** C-index at 6/12/24/36 months.
+
+| Horizon | Best OS model | OS C | Best PFS model | PFS C |
+|---|---|---|---|---|
+| 6 months | RSF | 0.717 | **GBSA** | **0.728** |
+| 12 months | **CoxPH** | **0.720** | GBSA | 0.699 |
+| 24 months | GBSA | 0.685 | SSVM | 0.682 |
+| 36 months | GBSA | 0.675 | SSVM | 0.664 |
+
+Feature selection never helped the best models. Top SHAP predictors for PFS, in order:
+**METLIVER (liver metastases), PRIORMED, TimeFromDiagnosis, EORTC physical function,
+EORTC breast symptoms, TREATMENT, ECOGSTAT, PROGSTAT, HISTGRAD, AGE.** Liver metastasis
+was the top predictor for both OS and PFS. Shorter time between diagnosis and treatment
+start was associated with worse outcomes.
+
+Their setup is not ours: pooled rather than per-study, IPCW rather than Harrell, baseline
+features only, no Day-99 landmark, and no external validation. But 0.70–0.73 is the
+performance territory the people who built this dataset reached on it, which is a
+reasonable prior for the real ceiling sits.
+
+## 7. Masked columns: what they probably are
+
+Stated as hypotheses with their evidence, subject to §5.1. We can test all of these
+against train distributions inside a notebook without publishing anything.
+
+- **`RECSTATUS1-3` = ER, PgR, HER2 in some order.** In RIBECCA, ER+ is 99.0%, PR+ is
+  80.3%, HER2+ is 0%. So one column should be near-constant positive, one near-constant
+  negative, and one around 75–80% positive with real variance. The variable one is PgR,
+  and PgR-negative carries HR 1.442 — the only receptor factor that was significant.
+- **`METALOC1-6` = six anatomical sites.** RIBECCA's named sites are bone, brain, liver,
+  lung and other, and RIBANNA separately reports skin and lymph nodes, which suggests six.
+  Bone should be far the most frequent (~65–72%) and brain far the rarest (~1–2%); those
+  two are identifiable from frequency alone. Liver (~26–31%), lung (~27–29%) and other
+  (~30%) are too close to separate on frequency, but **liver should carry much the
+  strongest univariate hazard** given both source papers. One competitor's top-15 feature
+  importance listed `METALOC4` specifically.
+- **`PTMEDSET = 3` ("other")** most likely covers palliative prior therapy — treatment for
+  advanced disease before this line. In RIBECCA that is cohort B2, median PFS 8.8 months
+  against 21.8. If true it is the highest-value single derived feature in the dataset.
+- **`QS1.SCORE1-3` and `QS2.SCORE4-5`** are composites of the EORTC scales the paper used
+  individually (global QoL, physical function, pain, side effects, breast symptoms).
+- **`PTMEDNAM` 1–6** are masked prior drug classes; RIBANNA records prior endocrine
+  therapy, chemotherapy, or both.
+
+## 8. State of the public field
+
+**Leaderboard.** 49+ teams tied at 0.71, displayed to two decimals. 6,337 entrants, 1,629
+participants, 1,594 teams, 5,624 submissions as of 19 Dec. The host has been asked twice
+for more decimal places and has not answered.
+
+**The 0.71 wall is one recipe.** Nearly every 0.71 traces to the "Clinical panel" from
+Kaliden Aiarys' notebook, itself a fork of prvsiyan's *Breasts and Hope*. It blends ridge
+Cox, several boosted Cox models and extra-trees on martingale residuals, ranks inside each
+study, and adds a clinical-only boosted Cox at the end. Reproduced weights: equal blend of
+ridge Cox + boosted Cox + extra trees on martingale residuals **50.7%**, wider rank blend
+with extra tree seeds and depths **27.3%**, clinical-only boosted Cox **22.0%**. Feature
+counts: 490 built, 348 retained, 210 core, 337 without schedule fields, 115 clinical.
+
+**Three independent authors now report the same thing.** Their own models beat the panel
+on registry CV and lose to it on the public board.
+
+| Author | Own model, registry CV | Panel, registry CV | Own public | Panel public |
+|---|---|---|---|---|
+| hyzentech | 0.6476 | 0.6277 | 0.67 | 0.71 |
+| areebbb | 0.64824 | 0.626704 | 0.68 | 0.71 |
+| asteriospanoras | better than panel (reported) | — | 0.69 | 0.71 |
+
+hyzentech ran the decisive experiment: holding registry predictions fixed and swapping
+only the trial predictions for the panel moved the public score **0.67 → 0.69**. Since the
+score averages two C-indexes, that is roughly **+0.04 in trial C from one swap**. areebbb
+reproduced the pattern (0.68 → 0.69 on a trial-only swap, then 0.71 once both halves used
+the panel).
+
+**Registry CV across the whole field lands at 0.60–0.65.** Specific numbers worth having:
+
+- Metastatic-site count alone: 0.5324. Best single feature overall: ~0.567.
+- Ridge Cox α=0.3 on 254 columns: 0.6013. XGB Cox 150 rounds: 0.6064; 300 rounds: 0.6001;
+  600 rounds: 0.5918. CatBoost Cox: 0.6028. **Less fitting is better.**
+- 25-column clinical base: ridge 0.6195, XGB d2 0.6204.
+- Base + prior therapy: ridge 0.6312, XGB d2 0.6339. **The only group that helps under
+  every stress test** (+0.012 to +0.017).
+- Base + the 207 sparse category columns: ridge 0.6063 (−0.013 plain, −0.035 stress,
+  −0.054 hard stress). The worst block in the dataset.
+- Base + full trajectories: ridge 0.6070, XGB d2 0.6005. Both hurt.
+- Base + visit-schedule features: neutral. Visit count alone scores exactly 0.500 under a
+  fixed-protocol stress test, confirming it measures the hospital, not the patient.
+- Base + prior + worst ECOG + mean SBP (61 columns): 0.6476, winning 100% of folds for
+  ridge against base + prior.
+- Top-voted notebook's blend: cox 0.6360, ensemble 0.6362, catboost 0.6263, base 0.6224,
+  rmst180 0.6063. Direct pairwise ranking: 0.6201 — worse than Cox.
+- Masked-block probes added to a 61-column model: early-relapse flag +0.0034 (80% of
+  folds), recency +0.0006, CTC organ classes +0.0004, dose actions −0.0001, count
+  percentiles −0.0002, SAE organ classes −0.0004, 13 medicine classes −0.0009, medical
+  history organ classes −0.0036. **Only the early-relapse flag helps.**
+- One author reports 0.66 → 0.69 public from adding longitudinal aggregations plus prior
+  therapy summaries, with top-15 importance dominated by `pmed_first_start`,
+  `pmed_last_end`, `pmed_set_last`, `prad_last_end`, `psur_last_day`, `prad_loc_nunique`,
+  `ecog_ECOG_delta`, `ecog_ECOG_max`, `ecog_ECOG_last`, `ecog_ECOG_mean`.
+
+**Techniques already tried publicly.** Cox partial likelihood (ridge, XGBoost, CatBoost),
+AFT with normal and Student-t errors, multi-horizon classifiers at 150/300/540 days with
+IPCW, discrete hazard over intervals, restricted-mean survival at 180 days, extra trees on
+martingale residuals, direct pairwise ranking, probit ensembles, and TabICL on the trial
+half. Nothing has broken 0.71.
+
+## 9. How much of the board is noise
+
+A published simulation resampled registry patients at public- and private-test size and
+scored one simple ten-feature Cox model repeatedly:
+
+- The **same model** scored 0.565 to 0.643 across the middle 90% of public-sized draws.
+- A model genuinely better by 0.006 won only **70%** of the time at public size, 77% at
+  private size.
+- In a simulated field of 1,208 teams, about **21%** of the public medal zone kept its
+  place, and 17% of teams near 300th ended up with a medal.
+- Changing fold seeds alone moved CV by 0.0014 (ridge Cox) up to 0.0208 (CatBoost Cox).
+  A four-model rank blend narrowed that spread to 0.0076.
+
+The author's own caveat stands: no one has trial labels, so registry patients stood in for
+both halves, and the simulated rivals were copies of one model with random perturbations.
+Read it as an order of magnitude for the noise, not a forecast.
+
+Blending several families for variance reduction is justified on these numbers alone,
+independent of any accuracy gain.
+
+## 10. Rules and practical constraints
+
+- **Notebooks only.** `submission.csv`, two columns `USUBJID` and `prediction`, finite
+  numerics, one row per test patient, no missing or duplicate IDs. Row order is aligned
+  automatically.
+- CPU or GPU ≤ 9 hours. **Internet disabled.** Freely and publicly available external data
+  and pretrained models are allowed.
+- **`lifelines` is not pre-installed in the Kaggle image.** With internet off you need a
+  pure-NumPy Harrell C-index (ten lines) or a dataset-attached wheel. `scikit-survival`
+  likewise needs checking. XGBoost (`survival:cox`, `survival:aft`) and CatBoost (`Cox`,
+  `SurvivalAft`) are available natively.
+- 3 submissions per day. **2 final submissions.** Teams up to 5; mergers allowed if the
+  combined submission count is within the per-day limit times days elapsed.
+- **Entry and team-merger deadline 11 Mar 2027. Final submission 18 Mar 2027.** All
+  11:59 PM UTC. You must accept the rules before 11 Mar to compete at all.
+- Prizes: $12k / $10k / $8k / $5k × 4, total $50k, seven paid places.
+- Winners must deliver code, a reproducible write-up to the sponsor's specification, and a
+  worldwide non-exclusive sub-licensable royalty-free perpetual licence to Novartis.
+- Government officials may enter but cannot receive a prize. Healthcare professionals and
+  external experts need a documented compliance review, and the prize is reported as a
+  transfer of value.
+- Competition data is **competition-use-only**; redistribution is prohibited.
+- Rule C(13)(c): no de-anonymization. See §5.1.
+- **LLM-assisted development has been asked about and not answered.** A pharmacist asked
+  on 17 Dec whether using commercial LLMs for code, feature-engineering strategy, schema
+  discussion and interpreting aggregate results is permitted, with all patient-level data
+  staying inside Kaggle. No host reply. Nothing in the rules prohibits it, and rule
+  B(7)(c) explicitly allows automated ML tools, but the host has not confirmed. Our
+  working practice (patient-level data never leaves the Kaggle environment; only schema,
+  aggregate statistics and code are discussed outside it) is the conservative reading, and
+  matches what that question described.
+
+## 11. My read, and where I think the edge is
+
+**The honest framing.** Half the score depends on 346 patients from a population with no
+labels, scored by a statistic that swings ±0.04 at that sample size, against a field where
+49 teams are tied and most of them submitted the same notebook. Even a genuinely
+best-in-field model has roughly a coin-flip shot at a paid place. Anyone promising a
+reliable route to the money is selling something.
+
+So I would set the objective as a defensible, well-reasoned solution plus a published
+write-up, and treat the prize as a tail outcome. The transferable value is near-certain;
+the $5,000 is not. That is not pessimism, it is how you should allocate three months.
+
+**The central open question, and it is genuinely open.** Registry CV and the public board
+disagree about which model is better, and nobody has resolved it. Three possibilities:
+
+1. **The panel is genuinely better on the trial half** — its wider features, including the
+   repeated-measure summaries the careful models dropped, may be real signal on a fixed
+   protocol schedule and noise on 1–8 irregular registry visits.
+2. **The panel is a shared public-LB overfit.** 49 teams copying one recipe that happens
+   to suit 322 public patients would shake down together on the private 65%.
+3. **It is noise.** Two related models differing by a few hundredths on ~200 public
+   registry patients is entirely ordinary.
+
+Nobody can distinguish these from outside. That is the fact to build around, not to
+resolve by reading the board.
+
+**Where the leverage is, ranked by expected value per hour:**
+
+1. **Treat the trial half as a separate problem with its own prior.** The metric permits
+   it and the field already does it. But everyone is choosing the trial model by copying
+   whatever scored 0.71. We can do better: RIBECCA has a **published multivariable Cox
+   model fitted on exactly that population** (§6.1). A hand-specified risk score from
+   those coefficients needs zero trial training data, and no one in the forum has
+   mentioned it. The Day-99 landmark conditioning will shift the hazard ratios somewhat,
+   so blend it with a learned model rather than trusting it alone.
+2. **Build the treatment-free interval properly.** 17.9 versus 40.1 months in RIBANNA, and
+   prior-therapy timing is the one feature group that survives every published stress
+   test. `PriorMED`/`PriorRAD` end days, `STAGEINITDAY`, prior palliative versus adjuvant
+   versus none, best response to the last line, progression-induced discontinuation. This
+   is established prognostic oncology, it is computable, and the public work has only
+   scratched it.
+3. **Use the test features you are given.** Labels are hidden; `test.csv` and `test/*.csv`
+   are not. At rerun you can compare trial and registry feature distributions and reweight,
+   align or gate features accordingly, entirely inside the notebook, with no labels. Check
+   our §6 priors against the real trial distributions while the notebook runs.
+4. **Respect the measurement asymmetry.** ECOG separates weakly in the registry (38.8 /
+   33.0 / 35.8 months) and strongly in the trial (HR 1.606). Registry CV will systematically
+   undervalue it for the half of the score it matters most in. The same logic applies to
+   anything measured on a protocol schedule.
+5. **Match the loss to the metric, then stop tuning it.** Cox partial likelihood is the natural fit under censoring. Model family moves the score by thousandths while feature
+   groups move it by hundredths. The CIBMTR 2025 winners factorised — one event
+   classifier, one uncensored time regressor, combined into a single ranking — and that
+   generalises here. Direct pairwise ranking has already been tried publicly and scored
+   worse (0.6201).
+6. **Spend the variance budget on evaluation, not models.** Repeated CV over many seeds,
+   paired fold differences rather than mean comparisons, bootstrap intervals over patients.
+   Paired differences are the only way to see a 0.01 effect at n = 1,146.
+7. **Use both final submissions as a hedge, not as best-and-second-best.** One disciplined
+   stress-tested model and one wider panel-style model. They fail in different ways, and
+   given §11's three possibilities that is the rational portfolio.
+
+**What I would not do.** Grind the registry half, which is converging and everyone has CV
+for it. Chase the 207 sparse category columns, where eight separate probes found nothing.
+Build trajectory features — every published attempt made things worse. Read 0.0014 CV
+gains as progress.
+
+## 12. Open questions
+
+Host-answerable, worth watching or asking:
+
+- What date is `PROGRESSDAY` for censored patients? (asked, unanswered)
+- Will leaderboard precision increase beyond two decimals? (asked twice, unanswered)
+- Is LLM-assisted development permitted as described in §10? (asked, unanswered)
+- Is inferring masked-column semantics from published literature permitted? (asked,
+  answered non-committally — see §5.1)
+
+Empirical, answerable by us:
+
+- Which `METALOC` index carries the liver signal, and does weighting it help?
+- Which `RECSTATUS` is PgR, and does PgR-negative reproduce HR ≈ 1.44 in train?
+- Does `PTMEDSET = 3` behave like prior palliative therapy, i.e. a large hazard increase?
+- Does a literature-prior Cox score, blended with a learned model, beat the panel on the
+  trial half? We can only ever see this on the leaderboard, 3 submissions a day.
+
+## 13. Sources
+
+**Competition** — [Overview](https://www.kaggle.com/competitions/novartis-breastcancer/overview) ·
+[Data](https://www.kaggle.com/competitions/novartis-breastcancer/data) ·
+[Rules](https://www.kaggle.com/competitions/novartis-breastcancer/rules) ·
+[Leaderboard](https://www.kaggle.com/competitions/novartis-breastcancer/leaderboard)
+
+**Host replies** — [Progression definition](https://www.kaggle.com/competitions/novartis-breastcancer/discussion/769535) ·
+[De-anonymization scope](https://www.kaggle.com/competitions/novartis-breastcancer/discussion/769748) ·
+[Organizing team](https://www.kaggle.com/competitions/novartis-breastcancer/discussion/769689)
+
+**Key notebooks** — [Registry to Trial: Stress-Tested Survival (hyzentech)](https://www.kaggle.com/code/hyzentech/registry-to-trial-stress-tested-survival) ·
+[Day 99 Ranking (helloromiro, 90 votes)](https://www.kaggle.com/code/helloromiro/day-99-ranking-breast-cancer-progression) ·
+[What Survives Distribution Shift (areebbb)](https://www.kaggle.com/code/areebbb/novartis-what-survives-distribution-shift) ·
+[LB 0.71 Clinical Cox + Domain Ranks (kalidenaiarys)](https://www.kaggle.com/code/kalidenaiarys/novartis-lb-0-71-clinical-cox-domain-ranks) ·
+[Breasts and Hope (prvsiyan)](https://www.kaggle.com/code/prvsiyan/breasts-and-hope) ·
+[RIBANNA, RIBECCA and day 91 (dansmirnov03)](https://www.kaggle.com/code/dansmirnov03/novartis-eda-ribanna-ribecca-and-day-91) ·
+[Leaderboard noise simulation](https://www.kaggle.com/code/akshayramakrishnan28/0-71-vs-0-71-how-much-of-this-leaderboard-is-luck) ·
+[Harrell C-index visual guide](https://www.kaggle.com/code/shinyanagai123/what-is-harrell-s-c-index-a-visual-guide)
+
+**Literature** — Merzhevich et al., *ML Predictions of OS and PFS in Advanced Breast
+Cancer*, AIME 2025, [doi:10.1007/978-3-031-95841-0_50](https://doi.org/10.1007/978-3-031-95841-0_50)
+([Novartis PDF](https://www.novartis.com/sites/novartis_de/files/Merzhevich-ML-Prediction-of-OS-PFS-in-aBC-2025.pdf)) ·
+Fasching et al., *RIBECCA final results*, Eur J Cancer 2024,
+[doi:10.1016/j.ejca.2023.113480](https://doi.org/10.1016/j.ejca.2023.113480) ·
+Fasching et al., *RIBANNA real-world PFS and OS*, Int J Cancer 2026,
+[doi:10.1002/ijc.70397](https://doi.org/10.1002/ijc.70397) ·
+Fasching et al., *AI4ANNA: ML to predict treatment response and tolerability*, SABCS 2023
+abstract P4-01-05 ·
+[Novartis/torchsurv](https://github.com/Novartis/torchsurv)
+
+**Transferable prior competitions** — CIBMTR Equity in post-HCT Survival Predictions 2025
+([1st](https://www.kaggle.com/competitions/equity-post-hct-survival-predictions/discussion/566550),
+[3rd](https://www.kaggle.com/competitions/equity-post-hct-survival-predictions/discussion/566574),
+[4th](https://www.kaggle.com/competitions/equity-post-hct-survival-predictions/discussion/566528),
+[25th/TabM](https://www.kaggle.com/competitions/equity-post-hct-survival-predictions/discussion/567863)) ·
+AMP Parkinson's Progression 2023
+([1st](https://www.kaggle.com/competitions/amp-parkinsons-disease-progression-prediction/discussion/411505),
+[4th](https://www.kaggle.com/competitions/amp-parkinsons-disease-progression-prediction/discussion/411398))
