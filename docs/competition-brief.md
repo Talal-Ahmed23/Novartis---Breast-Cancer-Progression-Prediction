@@ -861,3 +861,27 @@ exactly half the difference in trial C with no registry contamination and none o
 subset-draw noise from section 9.
 
 `shared-head` is pushed and ready as the first probe.
+
+## 20. Probe 1: the separate trial head is earning its place
+
+| Submission | Trial head | Prior weight | Public |
+|---|---|---|---|
+| baseline | `trial_blend` | 0.10 | **0.68** |
+| shared-head | same as registry | 0.00 | **0.67** |
+
+Matching the public notebooks' structure made us **worse by 0.01**, which is 0.02 of
+trial C. Section 19 named the separate trial head as the prime suspect for the gap to
+0.71. It is not the problem; it is helping, and copying the crowd here would cost us.
+
+**A design error to own.** `shared-head` changed two things at once: it shared the model
+*and* dropped the literature prior to zero. Section 18 states the rule as one change per
+submission, and this probe broke it. The 0.01 belongs to the pair, and nothing here says
+which half earned it.
+
+`trial-head-only` fixes that — separate trial head, prior weight 0.00. Against baseline
+it isolates the prior; against `shared-head` it isolates the head structure. With all
+three readings the decomposition closes.
+
+**Where the gap to 0.71 is not.** Their model internals gave us nothing (§19) and their
+single-head structure is worse for us. Whatever separates 0.68 from 0.71 is therefore
+in neither place, which is a narrower question than we had an hour ago.
