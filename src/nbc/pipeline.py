@@ -26,6 +26,7 @@ __all__ = [
     "Experiment",
     "registry_blend",
     "trial_blend",
+    "flat_trial_head",
     "VARIANTS",
     "make_head",
     "variant_prior_weight",
@@ -145,12 +146,36 @@ def apply_trial_prior(
 # The public 0.71 notebooks share one structure we do not: a single model for both
 # strata, ranked within each. "shared-head" reproduces that. Registry cross-validation
 # cannot tell these apart, because it contains no trial patient at all.
+def flat_trial_head(alpha: float = 3.0) -> RidgeCox:
+    """A purely linear trial head, penalised harder still.
+
+    Probe 2 measured the regularised trial head as worth 0.02 of trial C over sharing
+    the registry head. If flatter genuinely travels further across the registry-to-trial
+    gap, taking the boosted member out and raising the penalty should extend that gain;
+    if it was never about flatness, this will give it back. Only the leaderboard can say.
+    """
+    return RidgeCox(alpha=alpha)
+
+
 VARIANTS: dict[str, dict] = {
-    "baseline": {"shared_head": False, "prior_weight": TRIAL_PRIOR_WEIGHT},
-    "shared-head": {"shared_head": True, "prior_weight": 0.0},
-    "trial-head-only": {"shared_head": False, "prior_weight": 0.0},
-    "prior-half": {"shared_head": False, "prior_weight": 0.5},
-    "prior-only": {"shared_head": False, "prior_weight": 1.0},
+    "baseline": {"trial": "blend", "prior_weight": TRIAL_PRIOR_WEIGHT},
+    "shared-head": {"trial": "shared", "prior_weight": 0.0},
+    "trial-head-only": {"trial": "blend", "prior_weight": 0.0},
+    "prior-half": {"trial": "blend", "prior_weight": 0.5},
+    "prior-only": {"trial": "blend", "prior_weight": 1.0},
+    # The flatness ladder, all at prior weight 0 so the only moving part is the trial
+    # head. Each is read against trial-head-only, which is the same thing at alpha 1.0
+    # with a boosted member alongside.
+    "trial-linear": {"trial": "linear-1", "prior_weight": 0.0},
+    "trial-flat-3": {"trial": "linear-3", "prior_weight": 0.0},
+    "trial-flat-10": {"trial": "linear-10", "prior_weight": 0.0},
+}
+
+_TRIAL_HEADS = {
+    "blend": trial_blend,
+    "linear-1": lambda: flat_trial_head(1.0),
+    "linear-3": lambda: flat_trial_head(3.0),
+    "linear-10": lambda: flat_trial_head(10.0),
 }
 
 
@@ -159,7 +184,8 @@ def make_head(variant: str = "baseline") -> TwoHead:
     if variant not in VARIANTS:
         raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
     registry = registry_blend()
-    trial = registry if VARIANTS[variant]["shared_head"] else trial_blend()
+    kind = VARIANTS[variant]["trial"]
+    trial = registry if kind == "shared" else _TRIAL_HEADS[kind]()
     return TwoHead(registry=registry, trial=trial)
 
 

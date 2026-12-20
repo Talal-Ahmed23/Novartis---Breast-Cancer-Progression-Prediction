@@ -923,3 +923,31 @@ one shared notebook, and the private leaderboard is the other 65% of patients. A
 that large sharing a public score has every chance of reshuffling when the private split
 is revealed, and §9 measured how violently public-sized samples move. Chasing their
 number is not the same as beating them.
+
+## 22. The flatness ladder
+
+Probe 2 measured the separate, more heavily penalised trial head as worth 0.02 of trial
+C against sharing the registry head. That is the only thing so far that has moved the
+trial half, and it points somewhere specific: the trial stratum rewards a flatter model
+than the registry does. If that is the real mechanism rather than a coincidence, pushing
+further in the same direction should keep paying.
+
+Three new variants, each **one change from the step before it**, which §20 failed to do:
+
+| Variant | Trial head | Differs from | By |
+|---|---|---|---|
+| `trial-head-only` | ridge a=1.0 blended 0.6/0.4 with a boosted member | — | reference, scored 0.68 |
+| `trial-linear` | ridge a=1.0 alone | trial-head-only | drops the boosted member |
+| `trial-flat-3` | ridge a=3.0 alone | trial-linear | raises the penalty |
+| `trial-flat-10` | ridge a=10.0 alone | trial-flat-3 | raises it again |
+
+All at prior weight 0, so the trial head is the only moving part, and all still producing
+byte-identical registry predictions.
+
+Read as a curve rather than as four separate numbers. If the score climbs with flatness
+and then turns over, the turning point is the trial half telling us how much of our
+registry-fitted detail actually transfers — which is a thing no amount of
+cross-validation on this data can reveal.
+
+`prior-only` runs alongside, settling whether the literature prior has any trial signal
+at all or merely none at weight 0.10.
