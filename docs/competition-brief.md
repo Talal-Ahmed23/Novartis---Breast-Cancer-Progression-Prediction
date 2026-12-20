@@ -951,3 +951,44 @@ cross-validation on this data can reveal.
 
 `prior-only` runs alongside, settling whether the literature prior has any trial signal
 at all or merely none at weight 0.10.
+
+## 23. Probe 3 kills the literature prior
+
+| Prior weight | Variant | Public |
+|---|---|---|
+| 0.00 | trial-head-only | 0.68 |
+| 0.10 | baseline | 0.68 |
+| 1.00 | prior-only | **0.61** |
+
+At full weight the score falls 0.07, which is **0.14 of trial C**. Ranking trial patients
+on the six published coefficients alone lands barely above a coin flip. It was invisible
+at weight 0.10 because a tenth of nearly nothing is nothing, not because it was quietly
+helping.
+
+`TRIAL_PRIOR_WEIGHT` is now 0.0 and `baseline` is identical to `trial-head-only`.
+
+### What was wrong with the argument
+
+§11a reasoned that coefficients estimated on trial patients, by the team that ran the
+trial, published before this competition existed, could not overfit our folds and should
+therefore transfer where a registry-fitted model might not. Every step of that is true
+and the conclusion still does not hold. Being unable to overfit is not the same as
+carrying signal. Six covariates, two of them resting on masked columns resolved by
+prevalence and one ("bone and visceral") widened because liver could not be separated
+from lung, encode far less than several hundred fitted features — and that gap is not
+closed by the provenance of the numbers.
+
+The warning signs were in the data before the leaderboard confirmed it. §14 measured the
+prior at 0.5432 on the registry and found `GRADE_UNKNOWN` pointing the opposite way to
+its published hazard ratio. §16 measured the blending cost rising with weight. Both were
+read as "weak but aimed at the half we cannot measure" rather than as "weak".
+
+The code stays, tested, with the variants that drive the probes. A recorded negative
+result is worth more than a deleted one, and the next person to have this idea should
+find the measurement rather than repeat the reasoning.
+
+### What survives
+
+The separate, more heavily penalised trial head, worth 0.02 of trial C (§21). That is
+still the only thing that has moved the trial half, and the flatness ladder in §22 is
+the live test of why.
