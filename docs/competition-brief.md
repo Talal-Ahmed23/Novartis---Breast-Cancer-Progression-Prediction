@@ -1090,3 +1090,38 @@ different one, not the top two public readings.
 
 The deadline is 18 March 2027. There is no reason to spend submissions at three a day on
 an axis that has stopped answering.
+
+## 26. Reading their code for the trial half: one axis we never varied
+
+§25 said stop probing the trial head, on the grounds that five readings inside 0.01 were
+measuring rounding. That still holds for the ladder. Reading the 0.71 notebooks again
+with one question — what do they do to trial patients that we do not — turned up
+something the elimination had missed.
+
+**Their ensemble is tree-dominant. Every head we have probed is ridge-dominant.**
+
+Their blend reads `.23*ridge + .47*boosted + .30*trees`: roughly a quarter linear,
+three quarters boosting and extremely randomised trees. Ours have been 0.6 ridge
+(`trial-head-only`, the best so far), 0.5 ridge (`shared-head`) and 1.0 ridge
+(`trial-linear`). The weighting between families is the one dimension five probes never
+touched, because all three sat on the same side of it.
+
+This matters more than a tuning difference. Their registry score is *lower* than ours —
+0.63 against our 0.6526 — while their implied trial C is 0.06 to 0.13 higher. A model
+family that gives up a little on the population it was fitted to and gains a lot on the
+population it was not is exactly what a transfer advantage looks like. Ridge extrapolates
+along a fitted linear direction; a bagged ensemble of shallow trees does not extrapolate
+at all, which is a liability on familiar data and may be protection on unfamiliar data.
+
+`trial-trees` inverts our weighting to roughly a quarter linear and three quarters
+boosted, using four boosters of differing depth and length so the bag averages out the
+variance a single booster carries on 1,146 patients. `trial-trees-wide` is the same head
+with all seven feature groups, since §25 showed wide features are free on the trial side.
+
+Registry predictions stay byte-identical across all twelve variants, verified on the real
+files, so these are still clean paired reads against the 0.68 reference.
+
+**Why this one is worth a submission when the ladder was not.** The implied trial gap is
+0.06 to 0.13. If tree-dominance is the mechanism, the move should be far larger than the
+0.01 steps that were indistinguishable from rounding. A null here is therefore also
+informative, in a way another rung on the flatness ladder would not have been.

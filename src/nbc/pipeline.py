@@ -27,6 +27,7 @@ __all__ = [
     "registry_blend",
     "trial_blend",
     "flat_trial_head",
+    "tree_trial_head",
     "VARIANTS",
     "make_head",
     "variant_prior_weight",
@@ -144,6 +145,31 @@ def apply_trial_prior(
 # The public 0.71 notebooks share one structure we do not: a single model for both
 # strata, ranked within each. "shared-head" reproduces that. Registry cross-validation
 # cannot tell these apart, because it contains no trial patient at all.
+def tree_trial_head() -> RankBlend:
+    """A trial head weighted the way the public 0.71 notebooks weight theirs.
+
+    Every trial head probed so far has been ridge-dominant: 0.6, 0.5 or 1.0 of the
+    ranking from the penalised linear fit. Reading their ensemble, theirs is the
+    opposite — roughly a quarter linear and three quarters boosting and trees. Since
+    their implied trial C is 0.06 to 0.13 above ours (§25) while their registry score is
+    *lower* than ours, a family that transfers better to trial patients is the obvious
+    candidate, and the weighting is the part we never varied.
+
+    Four boosters of differing depth and length rather than one, so the bag averages out
+    the variance a single booster carries on 1,146 patients.
+    """
+    return RankBlend(
+        members=[
+            RidgeCox(alpha=1.0),
+            XGBCox(rounds=340, max_depth=2, min_child_weight=8.0, reg_lambda=8.0, seed=31),
+            XGBCox(rounds=400, max_depth=2, min_child_weight=8.0, reg_lambda=8.0, seed=47),
+            XGBCox(rounds=245, max_depth=3, min_child_weight=8.0, reg_lambda=8.0, seed=89),
+            XGBCox(rounds=540, max_depth=1, min_child_weight=8.0, reg_lambda=8.0, seed=97),
+        ],
+        weights=[0.23, 0.20, 0.19, 0.19, 0.19],
+    )
+
+
 def flat_trial_head(alpha: float = 3.0) -> RidgeCox:
     """A purely linear trial head, penalised harder still.
 
@@ -171,6 +197,10 @@ VARIANTS: dict[str, dict] = {
     # composition is close to exhausted as an axis. These change what it can see instead.
     # Both keep the blended trial head that measured best.
     "trial-wide": {"trial": "blend", "prior_weight": 0.0, "trial_groups": F.GROUPS},
+    # The one axis reading their code exposed: every head we have probed is
+    # ridge-dominant and theirs is tree-dominant.
+    "trial-trees": {"trial": "trees", "prior_weight": 0.0},
+    "trial-trees-wide": {"trial": "trees", "prior_weight": 0.0, "trial_groups": F.GROUPS},
     "trial-schedule": {
         "trial": "blend",
         "prior_weight": 0.0,
@@ -183,6 +213,7 @@ _TRIAL_HEADS = {
     "linear-1": lambda: flat_trial_head(1.0),
     "linear-3": lambda: flat_trial_head(3.0),
     "linear-10": lambda: flat_trial_head(10.0),
+    "trees": tree_trial_head,
 }
 
 
