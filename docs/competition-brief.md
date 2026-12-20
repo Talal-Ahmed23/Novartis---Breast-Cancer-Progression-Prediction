@@ -1125,3 +1125,47 @@ files, so these are still clean paired reads against the 0.68 reference.
 0.06 to 0.13. If tree-dominance is the mechanism, the move should be far larger than the
 0.01 steps that were indistinguishable from rounding. A null here is therefore also
 informative, in a way another rung on the flatness ladder would not have been.
+
+## 27. Digging through their feature engineering: nothing transfers
+
+Their prior-therapy block is considerably richer than ours, which looked promising
+because §17's univariate screen found prior-therapy timing to be the strongest signal in
+the dataset. They build per-class prior-medication counts, counts of therapies stopped
+for progression, best and worst recorded response, recent palliative therapy inside two
+years, radiotherapy location counts, surgery residual-disease counts, a composite
+history length, and OLS slopes per 30 days for every repeated measure where we take only
+means and extremes.
+
+They also read de novo disease straight out of the data as `STAGEINIT == 8`, which
+covers 393 of 1,146 patients, where ours infers it from a 90-day window around treatment
+start.
+
+Twenty of those columns were rebuilt here and tested. Several carry real univariate
+signal — therapies stopped for progression reaches 0.5433, on par with the best features
+we already have, and two of the medication-class counts reach 0.53.
+
+**Every way of adding them cost.**
+
+| Variant | C | delta |
+|---|---|---|
+| base | 0.6532 | — |
+| de novo swapped for the stated `STAGEINIT == 8` | 0.6529 | -0.0003 |
+| base + the best three | 0.6525 | -0.0007 |
+| base + stated de novo as an extra column | 0.6519 | -0.0013 |
+| base + the best five | 0.6516 | -0.0016 |
+| base + all twenty | 0.6513 | -0.0019 |
+
+Our 90-day proxy for de novo is as good as the stated flag, and the richer prior-therapy
+detail is already captured by the features we have.
+
+### The picture after three days of this
+
+We have now tested their model internals (§19), their head structure (§20), their
+feature breadth on the trial side (§25) and their feature engineering (§27). None of it
+helps us. Our registry cross-validation is **0.6526 against the 0.627 they report** — we
+are ahead on the half both of us can measure, and 0.03 behind overall.
+
+That is only consistent with one thing: the entire gap is in the trial half, through a
+mechanism none of this has identified. The tree-dominant weighting in §26 is the single
+remaining candidate, and it is the only one that explains a model being worse on the
+population it was fitted to and better on the one it was not.
