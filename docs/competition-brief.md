@@ -1033,3 +1033,60 @@ clean paired reads.
 This is the last structural axis left. If it moves nothing, the remaining gap is in the
 registry half or in the 0.71 cluster's luck on this particular public subset, and §21's
 caution about 451 teams sharing one notebook becomes the operative consideration.
+
+## 25. Probe 5 is null, and an arithmetic that reframes the problem
+
+`trial-wide`, giving the trial head all seven feature groups, scored **0.68** — identical
+to `trial-head-only`. Not refuted, null. The groups rejected on registry cross-validation
+are neither signal nor harm on trial patients; the trial head's penalty discards them
+either way. That was the last structural axis.
+
+### Every probe so far
+
+| Variant | Public | Against baseline |
+|---|---|---|
+| baseline / trial-head-only / trial-wide | 0.68 | — |
+| shared-head | 0.67 | -0.01 |
+| trial-linear | 0.67 | -0.01 |
+| prior-only | 0.61 | -0.07 |
+
+Five probes, and the best of them is the configuration we started with.
+
+### Where the gap actually is
+
+Score is `0.5*C_trial + 0.5*C_registry`, and registry test patients come from the same
+population as train, so our registry cross-validation of 0.6526 is a fair estimate of
+our registry test C. That fixes the rest:
+
+| | implied trial C |
+|---|---|
+| us, at 0.68 | 0.707 |
+| the 0.71 cluster, if their registry C matches ours | 0.767 |
+| the 0.71 cluster, at the 0.63 registry CV they report | 0.790 |
+
+**They are ahead by 0.06 to 0.13 of trial C.** Our five probes moved trial C by at most
+0.02, and nine families of registry experiment (§16, §17) moved the other half by 0.0024.
+The gap is an order of magnitude larger than anything we have been able to shift, and it
+is entirely on the side that cannot be validated.
+
+### What follows, and it is not another probe
+
+Continuing to vary the trial head is measuring rounding. The honest position is that we
+do not currently know what the cluster is doing on trial patients, and five submissions
+have failed to find it by elimination.
+
+Two things worth holding onto rather than panicking about.
+
+**The cluster is 451 teams running one notebook, and the private leaderboard is the
+other 65% of patients.** A crowd that large sharing a public score is a crowd sharing
+whatever that notebook happens to do on this particular subset. §9 measured how violently
+public-sized samples move. Being different from them is not the same as being worse than
+them, and on the private split that difference cuts both ways.
+
+**Variance is not our enemy from behind.** Two final submissions are selected. Picking
+two near-identical configurations wastes one. If the position at the deadline is still
+behind the cluster, the pair should be the most defensible model and a genuinely
+different one, not the top two public readings.
+
+The deadline is 18 March 2027. There is no reason to spend submissions at three a day on
+an axis that has stopped answering.
