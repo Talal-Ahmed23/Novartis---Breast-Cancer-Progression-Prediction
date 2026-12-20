@@ -33,7 +33,13 @@ import pandas as pd
 from nbc import features as F
 from nbc.data import load
 from nbc.metric import cindex
-from nbc.pipeline import fit_predict, make_head, registry_blend, variant_prior_weight
+from nbc.pipeline import (
+    fit_predict,
+    make_head,
+    registry_blend,
+    variant_prior_weight,
+    variant_trial_groups,
+)
 from nbc.schema import ID
 from nbc.submit import write_submission
 
@@ -73,6 +79,7 @@ submission = fit_predict(
     train,
     test,
     groups=F.DEFAULT_GROUPS,
+    trial_groups=variant_trial_groups(VARIANT),
     head=make_head(VARIANT),
     prior_weight=variant_prior_weight(VARIANT),
 )

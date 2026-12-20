@@ -992,3 +992,44 @@ find the measurement rather than repeat the reasoning.
 The separate, more heavily penalised trial head, worth 0.02 of trial C (§21). That is
 still the only thing that has moved the trial half, and the flatness ladder in §22 is
 the live test of why.
+
+## 24. Probe 4 refutes the flatness ladder, and what that leaves
+
+| Trial head | Public |
+|---|---|
+| registry blend, shared | 0.67 |
+| ridge a=1.0 alone (`trial-linear`) | 0.67 |
+| ridge a=1.0 + constrained booster, 60/40 (`trial-head-only`) | **0.68** |
+| published coefficients alone (`prior-only`) | 0.61 |
+
+Taking the boosted member out **cost** 0.01, so §22's hypothesis is wrong: the gain is
+not flatness. Both extremes lose and the mixture wins. The booster earns its place on
+trial patients, and the ladder to alpha 3 and 10 is abandoned rather than climbed.
+
+**Honest limit of what these four readings support.** Three of them sit within 0.01 of
+each other, public scores round to two decimals, and the public stratum holds roughly
+320 patients. A 0.68 against a 0.67 could be 0.675 against 0.674. The composition of the
+trial head is close to exhausted as an axis, and reading further structure into these
+numbers would be reading rounding.
+
+**The gap to 0.71 is three times anything we have moved.** Trial-head composition cannot
+be the explanation. Nor can the public notebooks' model internals (§19) or their single
+head (§20).
+
+### The axis that has never been tested
+
+Our feature ablations rejected `longit`, `sparse` and `schedule` on **registry**
+cross-validation (§16), where irregular attendance makes visit counts and questionnaire
+trajectories mostly noise. Trial patients are recorded on a fixed protocol. The same
+columns may be signal there and nothing local can tell us, because registry
+cross-validation is the only instrument we have and it contains no trial patient.
+
+`fit_predict` now takes `trial_groups`, so the two heads can see different columns while
+both still train on registry patients. `trial-wide` gives the trial head all seven groups
+and `trial-schedule` gives it the default plus schedule. Registry predictions stay
+byte-identical, verified on the real files across all ten variants, so these remain
+clean paired reads.
+
+This is the last structural axis left. If it moves nothing, the remaining gap is in the
+registry half or in the 0.71 cluster's luck on this particular public subset, and §21's
+caution about 451 teams sharing one notebook becomes the operative consideration.

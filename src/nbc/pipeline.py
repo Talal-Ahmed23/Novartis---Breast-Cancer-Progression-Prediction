@@ -30,6 +30,7 @@ __all__ = [
     "VARIANTS",
     "make_head",
     "variant_prior_weight",
+    "variant_trial_groups",
     "TRIAL_PRIOR_WEIGHT",
     "apply_trial_prior",
     "evaluate",
@@ -166,6 +167,15 @@ VARIANTS: dict[str, dict] = {
     "trial-linear": {"trial": "linear-1", "prior_weight": 0.0},
     "trial-flat-3": {"trial": "linear-3", "prior_weight": 0.0},
     "trial-flat-10": {"trial": "linear-10", "prior_weight": 0.0},
+    # Probes 1, 2 and 4 all landed inside 0.01 of each other, so the trial head's
+    # composition is close to exhausted as an axis. These change what it can see instead.
+    # Both keep the blended trial head that measured best.
+    "trial-wide": {"trial": "blend", "prior_weight": 0.0, "trial_groups": F.GROUPS},
+    "trial-schedule": {
+        "trial": "blend",
+        "prior_weight": 0.0,
+        "trial_groups": F.DEFAULT_GROUPS + ("schedule",),
+    },
 }
 
 _TRIAL_HEADS = {
@@ -190,6 +200,14 @@ def variant_prior_weight(variant: str = "baseline") -> float:
     if variant not in VARIANTS:
         raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
     return float(VARIANTS[variant]["prior_weight"])
+
+
+def variant_trial_groups(variant: str = "baseline") -> tuple[str, ...] | None:
+    """The trial head's own feature groups, or None to use the registry head's."""
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
+    chosen = VARIANTS[variant].get("trial_groups")
+    return tuple(chosen) if chosen else None
 
 
 @dataclass
@@ -285,25 +303,57 @@ def fit_predict(
     test: Data,
     *,
     groups: tuple[str, ...] = F.DEFAULT_GROUPS,
+    trial_groups: tuple[str, ...] | None = None,
     head: TwoHead | None = None,
     prior_weight: float = TRIAL_PRIOR_WEIGHT,
 ) -> pd.DataFrame:
-    """Fit on all of train and predict every test patient present at run time."""
+    """Fit on all of train and predict every test patient present at run time.
+
+    ``trial_groups`` gives the trial head its own feature set. Both heads still train on
+    registry patients, because those are the only labelled rows that exist, but they need
+    not see the same columns. The groups our ablations rejected were rejected on registry
+    cross-validation, where irregular attendance makes visit counts and questionnaire
+    trajectories mostly noise; trial patients are recorded on a fixed protocol, so the
+    same columns may carry signal there. Nothing local can test that. The leaderboard can.
+    """
     time, event = _targets(train)
 
-    built = F.build(train, groups)
-    keep = F.screen_columns(built)
-    train_matrix = built[keep]
-    test_matrix = F.align(F.build(test, groups), keep)
+    def matrices(chosen: tuple[str, ...]):
+        built = F.build(train, chosen)
+        keep = F.screen_columns(built)
+        return built[keep], F.align(F.build(test, chosen), keep)
+
+    train_matrix, test_matrix = matrices(groups)
 
     if head is None:
         head = TwoHead(registry=registry_blend(), trial=trial_blend())
-    head.fit(train_matrix, time, event)
 
     if "STUDYTYPE" not in test.base.columns:
         raise ValueError("test.csv has no STUDYTYPE column")
     studytype = test.base["STUDYTYPE"].to_numpy()
-    prediction = head.predict(test_matrix, studytype)
+
+    if trial_groups is None or tuple(trial_groups) == tuple(groups):
+        head.fit(train_matrix, time, event)
+        prediction = head.predict(test_matrix, studytype)
+    else:
+        if head.trial is head.registry:
+            raise ValueError("trial_groups needs a trial head distinct from the registry head")
+        trial_train, trial_test = matrices(tuple(trial_groups))
+        head.registry.fit(train_matrix, time, event)
+        head.trial.fit(trial_train, time, event)
+
+        raw = np.full(len(test.base), np.nan)
+        trial_rows = studytype == head.trial_study
+        if trial_rows.any():
+            raw[trial_rows] = np.asarray(
+                head.trial.predict(trial_test.loc[trial_rows]), dtype=float
+            )
+        others = ~trial_rows
+        if others.any():
+            raw[others] = np.asarray(
+                head.registry.predict(test_matrix.loc[others]), dtype=float
+            )
+        prediction = study_rank(raw, studytype)
 
     if prior_weight > 0.0:
         # Resolved on train, applied unchanged to test, so the column identities cannot
@@ -327,6 +377,7 @@ def main(
     submission = fit_predict(
         train,
         test,
+        trial_groups=variant_trial_groups(variant),
         head=make_head(variant),
         prior_weight=variant_prior_weight(variant),
     )
