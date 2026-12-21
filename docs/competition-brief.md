@@ -1169,3 +1169,61 @@ That is only consistent with one thing: the entire gap is in the trial half, thr
 mechanism none of this has identified. The tree-dominant weighting in §26 is the single
 remaining candidate, and it is the only one that explains a model being worse on the
 population it was fitted to and better on the one it was not.
+
+---
+
+## 28. Probe 6 kills tree dominance, and with it the last hypothesis
+
+`trial-trees` scored **0.67** against the 0.68 reference. The trial head there was 23%
+ridge and 77% boosted — their weighting, transplanted onto our features and our registry
+head, with everything else held byte-identical.
+
+It did not just fail to help. It is **worse than the ridge-dominant head it replaced**,
+and it lands on the same 0.67 as `trial-linear` and `shared-head`. Seven probes now sit
+inside a band of 0.01, and the only one that moved far was the one that threw the
+features away entirely (`prior-only`, 0.61).
+
+| Probe | Variant | Public | vs 0.68 |
+|---|---|---|---|
+| — | baseline | 0.68 | — |
+| 1 | shared-head | 0.67 | -0.01 |
+| 2 | trial-head-only | 0.68 | 0.00 |
+| 3 | prior-only | 0.61 | -0.07 |
+| 4 | trial-linear | 0.67 | -0.01 |
+| 5 | trial-wide | 0.68 | 0.00 |
+| 6 | trial-trees | 0.67 | -0.01 |
+
+`trial-trees-wide` is built and ready, but there is no case left for submitting it: it
+compounds two changes that each scored at or below baseline on their own.
+
+### What is actually established
+
+Four structural properties of the trial head have now been varied one at a time —
+whether it is separate, how it is regularised, which features it sees, and which model
+family dominates it — and the public score moved by at most 0.01 in any direction. The
+trial half of this metric is **flat with respect to everything we can change about the
+model**. The remaining 0.03 is not in the parts of the pipeline these probes can reach.
+
+That is a real finding, not a failure to find one. It means further trial-head work has
+a measured expected return of roughly zero, and the honest move is to stop spending
+submissions on it.
+
+### What this does not establish
+
+It does not establish that 0.71 is unreachable, only that it is not reachable by any
+rearrangement of this pipeline's trial head. The cluster's advantage lives somewhere
+these probes cannot see — plausibly in the registry head feeding the trial stratum
+differently, in a preprocessing detail, or in something about their target handling we
+have not reconstructed. Four days of probing did not find it, and the public leaderboard
+gives us one bit per submission with which to keep looking.
+
+### Where the effort goes now
+
+The competition is decided on the **private** leaderboard, from two selected
+submissions, against a hidden split. 451 teams share 0.71 and 473 share 0.70. A cluster
+that tight on a 920-patient public subset is largely subset-draw noise: §9 put the
+one-standard-error band on a score like this near 0.015, which is wider than the entire
+spread between the top of the leaderboard and us.
+
+Selection is therefore worth more than one more 0.01 chase, and it is the next piece of
+work.
