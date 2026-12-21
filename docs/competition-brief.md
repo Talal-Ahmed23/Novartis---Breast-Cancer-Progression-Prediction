@@ -1227,3 +1227,102 @@ spread between the top of the leaderboard and us.
 
 Selection is therefore worth more than one more 0.01 chase, and it is the next piece of
 work.
+
+---
+
+## 29. Measuring the two halves instead of inferring them
+
+### The error in §25, §27 and §28
+
+Every decomposition in this document has run the same arithmetic. Take the public
+score, assume the registry half equals our cross-validated 0.6526, solve for the trial
+half. That gave trial C around 0.707 for us and 0.79 for the cluster, and from there the
+conclusion that the whole gap sits in the trial stratum.
+
+The assumption is bad. 0.6526 is not an estimate of registry C on the test set. It is
+the maximum of a search: nine families of attempts, twenty-five hyperparameter
+configurations, feature-group ablations, timing transforms, discrete-time stacks, all
+scored against the same 1,146 patients. A maximum taken over that many comparisons sits
+above the honest out-of-sample value, and nobody knows by how much. Fresh fold seeds do
+not fix it, because the selection bias comes from reusing the patients, not the shuffle.
+
+So the trial estimate inherits an unknown bias, and the claim that the gap is entirely
+in the trial half rests on it. Three sections were built on a number that was never
+measured.
+
+There is also a plausibility problem nobody raised. Trial populations are selected and
+therefore more homogeneous than registries, and homogeneous cohorts are *harder* to rank,
+not easier. A model that never saw a labelled trial patient scoring 0.79 there while
+scoring 0.63 on the population it was fitted to is close to implausible. That should
+have been a warning about the arithmetic much earlier than it was.
+
+### A failed idea worth recording
+
+Before getting to the measurement: if the registry-to-trial shift is mostly marginal
+(different case mix, different recording conventions), then mapping every feature to its
+percentile *within its own stratum* should neutralise it. Train on within-registry
+percentiles, predict on within-trial percentiles, and any monotone change in a feature's
+marginal distribution cancels.
+
+Measured on the same 15 folds, with the validation fold rank-aligned against itself:
+
+| Model | Shift | delta (rank - raw) | t | folds won |
+|---|---|---|---|---|
+| ridge | plain | +0.0004 | +0.26 | 9/15 |
+| ridge | trial_like | +0.0006 | +0.39 | 9/15 |
+| ridge | hard | +0.0010 | +0.63 | 9/15 |
+| blend | plain | -0.0062 | -3.49 | 3/15 |
+| blend | trial_like | -0.0051 | -3.19 | 4/15 |
+| blend | hard | +0.0025 | +1.06 | 8/15 |
+
+Nothing for the linear head, a real cost for the blend, and a gain only under the
+artificial count inflation of the `hard` shift. Rank-transforming strips the boosted
+members of the raw thresholds they split on. Dropped.
+
+One caveat stands: `trial_like` and `hard` model how the trial *records* things, not who
+the trial *enrols*. Neither shifts case mix. So this experiment did not test the
+hypothesis against the shift that probably matters, and the negative result is narrower
+than it looks.
+
+### The measurement
+
+The metric credits a tied pair 0.5. A stratum ranked by a constant therefore scores
+C = 0.5 exactly, with no sampling noise, and the public score collapses to
+
+    score = 0.5 * C(the other stratum) + 0.25
+
+so the surviving stratum reads straight off the leaderboard:
+
+    C = 2 * (score - 0.25)
+
+Two submissions, `measure-trial` and `measure-registry`, each silence one half and leave
+the other byte-identical to the baseline that scored 0.68. The displayed score carries
+two decimals, which puts each C within about 0.01. That is enough to separate 0.71 from
+0.79.
+
+The pair also checks itself. Since both halves come from the same baseline,
+
+    score(measure-trial) + score(measure-registry) = 0.68 + 0.50 = 1.18
+
+and a sum that misses by more than rounding means the reading is wrong somewhere.
+
+`flatten_stratum` in `pipeline.py` does the silencing; `DIAGNOSTIC_VARIANTS` names the
+two variants and excludes them from the paired-probe invariant, which they deliberately
+break. `tests/test_prior.py` asserts the identity `domain_score = 0.5 * C(kept) + 0.25`
+on random data rather than assuming it, since the whole inference depends on it.
+
+`notebooks/kaggle_measure.py` runs the shipped baseline unchanged and flattens
+afterwards, so it needs no new upload of the `nbc` dataset. Verified against the 920-row
+rerun simulation: 426 trial patients keep their ranking, 494 registry patients go flat.
+
+### What the answer changes
+
+If trial C comes back near 0.71 rather than 0.707, the registry half is where we are
+losing, our 0.6526 was inflated, and the next work is registry modelling, which
+cross-validation can actually guide.
+
+If trial C comes back near 0.707, the §25 decomposition survives its own audit, the
+cluster really is 0.08 ahead on trial patients, and the search goes back to transfer.
+
+Either way we stop guessing which half to work on. Seven probes were spent on the trial
+head partly because arithmetic pointed there, and that arithmetic was never checked.

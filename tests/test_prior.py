@@ -274,12 +274,16 @@ def test_fit_predict_changes_only_trial_rows_when_the_prior_is_switched_on():
 def test_every_variant_leaves_the_registry_stratum_identical():
     """The probe design depends on this and nothing else.
 
+    Diagnostics are excluded on purpose: ``measure-trial`` and ``measure-registry``
+    silence a stratum, which is the one thing this invariant forbids. They are listed
+    in DIAGNOSTIC_VARIANTS and tested separately below.
+
     Two submissions differ only in their trial predictions, so the change in public
     score is exactly half the change in trial C. If a variant perturbed registry rows,
     that reading would be contaminated and the whole ladder would be meaningless.
     """
     from nbc import features as FEAT
-    from nbc.pipeline import VARIANTS, fit_predict, make_head, variant_prior_weight
+    from nbc.pipeline import MODEL_VARIANTS, fit_predict, make_head, variant_prior_weight
 
     train_base, train_tables = make_split(300, seed=21)
     test_base, test_tables = make_split(
@@ -296,7 +300,7 @@ def test_every_variant_leaves_the_registry_stratum_identical():
             head=make_head(name),
             prior_weight=variant_prior_weight(name),
         )["prediction"].to_numpy()
-        for name in VARIANTS
+        for name in MODEL_VARIANTS
     }
     registry = test_base["STUDYTYPE"].to_numpy() == 2
     reference = predictions["baseline"][registry]
@@ -315,3 +319,81 @@ def test_unknown_variant_is_rejected():
     for call in (make_head, variant_prior_weight):
         with pytest.raises(ValueError):
             call("no-such-variant")
+
+
+def test_flatten_stratum_silences_one_half_and_leaves_the_other_alone():
+    from nbc.pipeline import flatten_stratum
+
+    prediction = np.array([0.1, 0.9, 0.3, 0.7, 0.2])
+    studytype = np.array([1, 1, 2, 2, 2])
+
+    trial_measured = flatten_stratum(prediction, studytype, "registry")
+    assert np.allclose(trial_measured[studytype == 2], 0.5)
+    assert np.allclose(trial_measured[studytype == 1], [0.1, 0.9])
+
+    registry_measured = flatten_stratum(prediction, studytype, "trial")
+    assert np.allclose(registry_measured[studytype == 1], 0.5)
+    assert np.allclose(registry_measured[studytype == 2], [0.3, 0.7, 0.2])
+
+    # and it must not write through to the caller's array
+    assert np.allclose(prediction, [0.1, 0.9, 0.3, 0.7, 0.2])
+
+    with pytest.raises(ValueError):
+        flatten_stratum(prediction, studytype, "neither")
+
+
+def test_a_flattened_stratum_scores_exactly_one_half():
+    """The whole measurement rests on this identity, so it is tested, not assumed.
+
+    With one stratum constant the domain score must equal 0.5 * C(other) + 0.25,
+    which is what lets us read a stratum's C straight off the public leaderboard.
+    """
+    from nbc.metric import cindex, domain_score
+    from nbc.pipeline import flatten_stratum
+
+    rng = np.random.default_rng(0)
+    n = 400
+    studytype = np.where(np.arange(n) < 150, 1, 2)
+    time = rng.uniform(100, 1500, size=n)
+    event = rng.integers(0, 2, size=n)
+    risk = rng.normal(size=n)
+
+    for which, kept in (("registry", 1), ("trial", 2)):
+        flattened = flatten_stratum(risk, studytype, which)
+        mask = studytype == kept
+        expected = 0.5 * cindex(time[mask], event[mask], risk[mask]) + 0.25
+        assert domain_score(time, event, flattened, studytype) == pytest.approx(expected)
+
+
+def test_the_diagnostic_variants_produce_a_submission_the_checker_accepts():
+    from nbc import features as FEAT
+    from nbc.pipeline import (
+        DIAGNOSTIC_VARIANTS,
+        fit_predict,
+        make_head,
+        variant_flatten,
+        variant_prior_weight,
+    )
+    from nbc.schema import ID
+    from nbc.submit import check_submission
+
+    train_base, train_tables = make_split(300, seed=21)
+    test_base, test_tables = make_split(200, seed=22, trial_fraction=0.5, with_targets=False)
+    train = Data(base=train_base, tables=train_tables)
+    test = Data(base=test_base, tables=test_tables)
+    studytype = test_base["STUDYTYPE"].to_numpy()
+
+    for name in sorted(DIAGNOSTIC_VARIANTS):
+        frame = fit_predict(
+            train,
+            test,
+            groups=FEAT.DEFAULT_GROUPS,
+            head=make_head(name),
+            prior_weight=variant_prior_weight(name),
+            flatten=variant_flatten(name),
+        )
+        check_submission(frame, test_base[ID])
+        values = frame["prediction"].to_numpy()
+        silenced = studytype == (1 if variant_flatten(name) == "trial" else 2)
+        assert np.unique(values[silenced]).size == 1, f"{name} left the silenced half varying"
+        assert np.unique(values[~silenced]).size > 1, f"{name} flattened the half it measures"

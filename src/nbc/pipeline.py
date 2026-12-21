@@ -33,7 +33,11 @@ __all__ = [
     "variant_prior_weight",
     "variant_trial_groups",
     "TRIAL_PRIOR_WEIGHT",
+    "DIAGNOSTIC_VARIANTS",
+    "MODEL_VARIANTS",
     "apply_trial_prior",
+    "flatten_stratum",
+    "variant_flatten",
     "evaluate",
     "fit_predict",
     "main",
@@ -137,6 +141,42 @@ def apply_trial_prior(
     return out
 
 
+
+def flatten_stratum(
+    prediction: np.ndarray,
+    studytype: np.ndarray,
+    which: str,
+    *,
+    trial_study: int = 1,
+    value: float = 0.5,
+) -> np.ndarray:
+    """Replace one stratum's predictions with a constant, to measure the other exactly.
+
+    The metric credits a tied pair 0.5, so a stratum ranked by a constant scores
+    C = 0.5 by construction, with no sampling noise at all. The public score then
+    collapses to
+
+        score = 0.5 * C(other stratum) + 0.5 * 0.5
+
+    and the stratum we care about reads straight off it as ``C = 2 * (score - 0.25)``.
+
+    This is a diagnostic, never a competitive submission: it throws away half the
+    score on purpose. It exists because every reading we have of how the two halves
+    divide has come from arithmetic resting on a cross-validated registry number,
+    and a measurement beats an inference.
+    """
+    if which not in {"registry", "trial"}:
+        raise ValueError(f"which must be 'registry' or 'trial', got {which!r}")
+    prediction = np.asarray(prediction, dtype=float).copy()
+    studytype = np.asarray(studytype)
+    if len(prediction) != len(studytype):
+        raise ValueError("prediction and studytype must be the same length")
+
+    trial = studytype == trial_study
+    mask = trial if which == "trial" else ~trial
+    prediction[mask] = float(value)
+    return prediction
+
 # Named submission variants, so a leaderboard probe is a one-word change rather than an
 # edit to the scoring path. Only the trial stratum differs between them: every variant
 # produces byte-identical registry predictions, which is what makes the public-score
@@ -206,7 +246,20 @@ VARIANTS: dict[str, dict] = {
         "prior_weight": 0.0,
         "trial_groups": F.DEFAULT_GROUPS + ("schedule",),
     },
+    # Diagnostics. These deliberately break the registry-identity invariant above,
+    # because measuring a stratum means silencing the other one. Each flattens one
+    # half to a constant so the public score reports the other half directly.
+    "measure-trial": {"trial": "blend", "prior_weight": 0.0, "flatten": "registry"},
+    "measure-registry": {"trial": "blend", "prior_weight": 0.0, "flatten": "trial"},
 }
+
+# Variants that silence a stratum. They are not submissions in the competitive sense
+# and they are excluded from the paired-probe invariant, which the rest rely on.
+DIAGNOSTIC_VARIANTS = frozenset({"measure-trial", "measure-registry"})
+
+# Everything else: byte-identical registry predictions, so a difference between any
+# two of them is a clean read on trial C.
+MODEL_VARIANTS = tuple(n for n in VARIANTS if n not in DIAGNOSTIC_VARIANTS)
 
 _TRIAL_HEADS = {
     "blend": trial_blend,
@@ -239,6 +292,13 @@ def variant_trial_groups(variant: str = "baseline") -> tuple[str, ...] | None:
         raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
     chosen = VARIANTS[variant].get("trial_groups")
     return tuple(chosen) if chosen else None
+
+
+def variant_flatten(variant: str = "baseline") -> str | None:
+    """Which stratum this variant silences, or None for a real submission."""
+    if variant not in VARIANTS:
+        raise ValueError(f"unknown variant {variant!r}; expected one of {sorted(VARIANTS)}")
+    return VARIANTS[variant].get("flatten")
 
 
 @dataclass
@@ -337,6 +397,7 @@ def fit_predict(
     trial_groups: tuple[str, ...] | None = None,
     head: TwoHead | None = None,
     prior_weight: float = TRIAL_PRIOR_WEIGHT,
+    flatten: str | None = None,
 ) -> pd.DataFrame:
     """Fit on all of train and predict every test patient present at run time.
 
@@ -394,6 +455,9 @@ def fit_predict(
             prediction, studytype, prior.predict(test), weight=prior_weight
         )
 
+    if flatten is not None:
+        prediction = flatten_stratum(prediction, studytype, flatten)
+
     return pd.DataFrame({ID: test.base[ID].to_numpy(), "prediction": prediction})
 
 
@@ -411,6 +475,7 @@ def main(
         trial_groups=variant_trial_groups(variant),
         head=make_head(variant),
         prior_weight=variant_prior_weight(variant),
+        flatten=variant_flatten(variant),
     )
     return write_submission(
         submission[ID], submission["prediction"], out, expected_ids=test.base[ID]

@@ -37,6 +37,7 @@ from nbc.pipeline import (
     fit_predict,
     make_head,
     registry_blend,
+    variant_flatten,
     variant_prior_weight,
     variant_trial_groups,
 )
@@ -75,6 +76,9 @@ if os.environ.get("KAGGLE_IS_COMPETITION_RERUN", "").lower() not in {"1", "true"
 
 # --- fit on everything and predict -------------------------------------------
 print(f"\nvariant: {VARIANT}  (prior weight {variant_prior_weight(VARIANT)})")
+if variant_flatten(VARIANT):
+    print(f"DIAGNOSTIC: the {variant_flatten(VARIANT)} stratum is flattened to a "
+          "constant. This throws away half the score on purpose.")
 submission = fit_predict(
     train,
     test,
@@ -82,6 +86,7 @@ submission = fit_predict(
     trial_groups=variant_trial_groups(VARIANT),
     head=make_head(VARIANT),
     prior_weight=variant_prior_weight(VARIANT),
+    flatten=variant_flatten(VARIANT),
 )
 
 path = write_submission(
